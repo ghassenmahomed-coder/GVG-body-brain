@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { AREAS, AREA_ORDER, type AreaId } from "@/lib/config";
+import { AREAS, AREA_ORDER, WEEK, type AreaId } from "@/lib/config";
 import { areaSeverity, type Item, type TaskDTO, type ExpiryDTO, type TodoDTO, type PersonDTO } from "@/lib/today";
 import { AddSheet, Pick, PersonFields } from "./AddSheet";
 import { HomeBody3D } from "./Body3D";
@@ -23,14 +23,51 @@ function Row({ it, onOpen }: { it: Item; onOpen: (it: Item) => void }) {
   );
 }
 
+const NEEDS_MAX = 5;
+const PER_GROUP = 3;
+const bySev = (a: Item, b: Item) => b.sev - a.sev || (a.sortDate ?? Infinity) - (b.sortDate ?? Infinity);
+
+/* One body part's list. Kept calm: Hands shows the next 3 per project, automated mail is folded away. */
+function AreaList({ area, items, onOpen }: { area: AreaId; items: Item[]; onOpen: (it: Item) => void }) {
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
+  const [showQuiet, setShowQuiet] = useState(false);
+  const list = items.filter((i) => i.area === area).sort(bySev);
+  const main = list.filter((i) => !i.quiet), quiet = list.filter((i) => i.quiet);
+  const toggle = (g: string) => setOpenGroups((x) => { const n = new Set(x); if (n.has(g)) n.delete(g); else n.add(g); return n; });
+  let body: React.ReactNode;
+  if (area === "hands") {
+    const groups = new Map<string, Item[]>();
+    main.forEach((i) => { const g = i.group || "Overig"; groups.set(g, [...(groups.get(g) || []), i]); });
+    body = [...groups.entries()].map(([g, rows]) => {
+      const shown = openGroups.has(g) ? rows : rows.slice(0, PER_GROUP);
+      return (
+        <div key={g} className="group">
+          <div className="group-h">{g}<span className="note">{rows.length}</span></div>
+          {shown.map((it) => <Row key={it.key} it={it} onOpen={onOpen} />)}
+          {rows.length > PER_GROUP && <button className="more" onClick={() => toggle(g)}>{openGroups.has(g) ? "Minder tonen" : `+${rows.length - PER_GROUP} meer`}</button>}
+        </div>
+      );
+    });
+  } else body = main.map((it) => <Row key={it.key} it={it} onOpen={onOpen} />);
+  return (
+    <div className="list">
+      {body}
+      {quiet.length > 0 && <button className="more" onClick={() => setShowQuiet(!showQuiet)}>{showQuiet ? "Overige mail verbergen" : `Overige mail (${quiet.length})`}</button>}
+      {showQuiet && quiet.map((it) => <Row key={it.key} it={it} onOpen={onOpen} />)}
+      {!list.length && <div className="empty">Nothing here yet. Add a task with the {AREAS[area].name.toLowerCase()} label.</div>}
+    </div>
+  );
+}
+
 export default function TodayView({ items, loading, onGym, reload, toast, gymDaysWeek }: Props) {
   const [area, setArea] = useState<AreaId | null>(null);
   const [open, setOpen] = useState<Item | null>(null);
   const [adding, setAdding] = useState<AreaId | null>(null);
+  const [allNeeds, setAllNeeds] = useState(false);
   const sev = areaSeverity(items);
   const sheetUrl = items.find((i) => i.kind === "money" && i.url)?.url;
 
-  const needs = items.filter((i) => i.sev > 0).sort((a, b) => b.sev - a.sev || (a.sortDate ?? Infinity) - (b.sortDate ?? Infinity));
+  const needs = items.filter((i) => i.sev > 0).sort(bySev);
   const now = Date.now();
   const upcoming = items.filter((i) => (i.kind === "task" || i.kind === "todo") && i.sev === 0 && i.sortDate && i.sortDate - now < 8 * 86400000).sort((a, b) => a.sortDate! - b.sortDate!);
   const openItem = (it: Item) => (it.kind === "gym" ? onGym() : setOpen(it));
@@ -54,13 +91,14 @@ export default function TodayView({ items, loading, onGym, reload, toast, gymDay
       <div className="panel">
         <div className="stats">
           <div className="stat"><div className="v">{items.filter((i) => i.sev === 2).length}</div><div className="k">overdue or lapsed</div></div>
-          <div className="stat"><div className="v">{items.filter((i) => i.area === "heart" && i.sev > 0).length}</div><div className="k">people waiting on you</div></div>
-          <div className="stat"><div className="v">{gymDaysWeek}/4</div><div className="k">gym days this week</div></div>
+          <div className="stat"><div className="v">{items.filter((i) => i.area === "heart" && i.sev > 0 && !i.theirMove).length}</div><div className="k">people waiting on you</div></div>
+          <div className="stat"><div className="v">{gymDaysWeek}/{WEEK.gymDays.length}</div><div className="k">gym days this week</div></div>
         </div>
         <div className="sec">
           <div className="sec-h"><h2>Needs you</h2><span className="note">{loading ? "Loading…" : `${needs.length} item${needs.length === 1 ? "" : "s"}`}</span></div>
           <div className="list">
-            {needs.map((it) => <Row key={it.key} it={it} onOpen={openItem} />)}
+            {(allNeeds ? needs : needs.slice(0, NEEDS_MAX)).map((it) => <Row key={it.key} it={it} onOpen={openItem} />)}
+            {needs.length > NEEDS_MAX && <button className="more" onClick={() => setAllNeeds(!allNeeds)}>{allNeeds ? "Alleen de top 5" : `Toon alle ${needs.length}`}</button>}
             {!loading && !needs.length && <div className="empty">Nothing glowing. Every area is calm.</div>}
           </div>
         </div>
@@ -77,12 +115,7 @@ export default function TodayView({ items, loading, onGym, reload, toast, gymDay
 
       {area && (
         <Sheet title={AREAS[area].name} eyebrow={AREAS[area].sub} onClose={() => setArea(null)}>
-          <div className="list">
-            {items.filter((i) => i.area === area).sort((a, b) => b.sev - a.sev || (a.sortDate ?? Infinity) - (b.sortDate ?? Infinity)).map((it) => (
-              <Row key={it.key} it={it} onOpen={(x) => { setArea(null); openItem(x); }} />
-            ))}
-            {!items.some((i) => i.area === area) && <div className="empty">Nothing here yet. Add a task with the {AREAS[area].name.toLowerCase()} label.</div>}
-          </div>
+          <AreaList area={area} items={items} onOpen={(x) => { setArea(null); openItem(x); }} />
           <div className="actions" style={{ marginTop: 14 }}>
             <button className="btn primary" onClick={() => { setAdding(area); setArea(null); }}>Add to {AREAS[area].name}</button>
             {area === "belly" && sheetUrl && <a className="btn" href={sheetUrl} target="_blank" rel="noopener noreferrer">Open money sheet</a>}
