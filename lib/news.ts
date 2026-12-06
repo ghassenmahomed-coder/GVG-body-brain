@@ -44,6 +44,9 @@ const FEEDS: Feed[] = [
   { name: "Opportunity Desk", url: "https://opportunitydesk.org/feed/", sector: "kansen", weight: 0.45 },
   { name: "Rest of World", url: "https://restofworld.org/feed/latest", sector: "world", weight: 0.35 },
   { name: "Mongabay", url: "https://news.mongabay.com/feed/", sector: "world", weight: 0.3 },
+  { name: "Global Voices", url: "https://globalvoices.org/feed/", sector: "world", weight: 0.35 },
+  { name: "The Conversation", url: "https://theconversation.com/global/articles.atom", sector: "world", weight: 0.35 },
+  { name: "Al Jazeera", url: "https://www.aljazeera.com/xml/rss/all.xml", sector: "world", weight: 0.3 },
   // Focused searches for the names that matter to you, from any outlet that writes about them.
   { name: "Staatsolie & offshore", url: gn("Staatsolie OR GranMorgu OR \"Blok 58\" OR \"offshore Suriname\""), sector: "oilgas", weight: 0.75 },
   { name: "Suriname oil (EN)", url: gn("Suriname oil OR Staatsolie OR \"Block 58\" OR Halliburton Suriname", "en", "US"), sector: "oilgas", weight: 0.7 },
@@ -210,9 +213,13 @@ export async function loadNews(): Promise<NewsDTO> {
     }
   });
   items.sort((a, b) => b.score - a.score);
-  // Calm by design: the 10 that matter most today, with a fair mix (oil and gas up to 5, others up to 3).
+  // Nothing hidden: every fresh, unique item stays, sorted by how much it matters.
+  // A safety limit of 60 per zone only guards against a feed flooding the radar.
   const per: Record<Sector, number> = { oilgas: 0, kansen: 0, local: 0, world: 0 };
-  const picked = items.filter((it) => (per[it.sector]++ < (it.sector === "oilgas" ? 5 : 3))).slice(0, 10);
-  await Promise.all(picked.map(async (it) => { if (!it.image) it.image = await ogImage(it.url); }));
+  const picked = items.filter((it) => per[it.sector]++ < 60);
+  // Pictures for the top 8 of each zone whose feed had none.
+  const seen8: Record<Sector, number> = { oilgas: 0, kansen: 0, local: 0, world: 0 };
+  const needPic = picked.filter((it) => seen8[it.sector]++ < 8);
+  await Promise.all(needPic.map(async (it) => { if (!it.image) it.image = await ogImage(it.url); }));
   return { items: picked, fetchedAt: now, sources };
 }

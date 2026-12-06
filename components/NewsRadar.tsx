@@ -59,13 +59,17 @@ export default function NewsRadar({ onClose, onWatchlist, toast, reload }: Props
   const items = useMemo(() => all.filter((it) => (filter === "all" || it.sector === filter) && (!oil || it.oil === oil)), [all, filter, oil]);
 
   // The dots are only the look of the radar. You tap a zone, and its list shows below.
-  const blips = useMemo(() => all.map((it) => {
+  const blips = useMemo(() => {
+    // Draw at most 12 dots per zone so the eye stays calm; the list below always shows everything.
+    const n: Record<string, number> = {};
+    return all.filter((it) => (n[it.sector] = (n[it.sector] ?? 0) + 1) <= 12);
+  }, [all]).map((it) => {
     const s = SECTORS[it.sector];
     const h = hash(it.id);
     const ang = ((s.from + ((h % 1000) / 1000) * (s.to - s.from)) * Math.PI) / 180;
     const r = 0.3 + (1 - it.score) * 0.7;
     return { it, x: CX + Math.cos(ang) * RX * r, y: CY + Math.sin(ang) * RY * r, size: 3 + it.score * 5 };
-  }), [all]);
+  });
 
   const zone = (s: Sector | "all") => { setFilter(s); setOil(null); setSelId(null); sound.tap(); };
   const open = (it: NewsItem) => {
@@ -191,8 +195,9 @@ export default function NewsRadar({ onClose, onWatchlist, toast, reload }: Props
 
         <div className="nr-foot">
           <button onClick={onWatchlist}>Jouw kijk- en leeslijst</button>
-          <button onClick={() => load(true)} title={data ? data.sources.filter((s) => !s.ok).map((s) => s.name).join(", ") : ""}>{okSources}/{data?.sources.length ?? 0} bronnen · ververs</button>
+          <button onClick={() => load(true)}>{okSources}/{data?.sources.length ?? 0} bronnen · ververs</button>
         </div>
+        {data && data.sources.some((s) => !s.ok) && <p className="note" style={{ margin: 0 }}>Werkt nu niet: {data.sources.filter((s) => !s.ok).map((s) => s.name).join(", ")}</p>}
       </div>
     </div>
   );
