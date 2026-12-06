@@ -37,8 +37,7 @@ export default function NewsRadar({ onClose, onWatchlist, toast, reload }: Props
   const [err, setErr] = useState("");
   const [filter, setFilter] = useState<Sector | "all">("all");
   const [oil, setOil] = useState<OilArea | null>(null);
-  const [selId, setSelId] = useState<string | null>(null);
-  const [list, setList] = useState(false);
+  const [selId, setSelId] = useState<string | null>(null); // the open row in the list
   const [seen, setSeen] = useState<string[]>([]);
   const [hidden, setHidden] = useState<string[]>([]);
   const [added, setAdded] = useState<string[]>([]);
@@ -56,22 +55,24 @@ export default function NewsRadar({ onClose, onWatchlist, toast, reload }: Props
     return () => { document.removeEventListener("keydown", k); document.body.style.overflow = ""; };
   }, [onClose]);
 
-  const items = useMemo(() => (data?.items ?? []).filter((it) => !hidden.includes(it.id)
-    && (filter === "all" || it.sector === filter) && (!oil || it.oil === oil)), [data, hidden, filter, oil]);
-  const sel = items.find((i) => i.id === selId) ?? items[0] ?? null;
-  useEffect(() => { if (sel && !seen.includes(sel.id)) { const v = [...seen, sel.id]; setSeen(v); store.set("gvg_news_seen", v); } }, [sel?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const all = useMemo(() => (data?.items ?? []).filter((it) => !hidden.includes(it.id)), [data, hidden]);
+  const items = useMemo(() => all.filter((it) => (filter === "all" || it.sector === filter) && (!oil || it.oil === oil)), [all, filter, oil]);
 
-  const blips = useMemo(() => items.map((it) => {
+  // The dots are only the look of the radar. You tap a zone, and its list shows below.
+  const blips = useMemo(() => all.map((it) => {
     const s = SECTORS[it.sector];
     const h = hash(it.id);
     const ang = ((s.from + ((h % 1000) / 1000) * (s.to - s.from)) * Math.PI) / 180;
     const r = 0.3 + (1 - it.score) * 0.7;
-    return { it, x: CX + Math.cos(ang) * RX * r, y: CY + Math.sin(ang) * RY * r, size: 4 + it.score * 6 };
-  }), [items]);
+    return { it, x: CX + Math.cos(ang) * RX * r, y: CY + Math.sin(ang) * RY * r, size: 3 + it.score * 5 };
+  }), [all]);
 
-  const pick = (it: NewsItem) => { setSelId(it.id); sound.tap(); };
-  const next = () => { if (!items.length || !sel) return; const i = items.indexOf(sel); pick(items[(i + 1) % items.length]); };
-  const hide = (it: NewsItem) => { const v = [...hidden, it.id]; setHidden(v); store.set("gvg_news_hidden", v); next(); };
+  const zone = (s: Sector | "all") => { setFilter(s); setOil(null); setSelId(null); sound.tap(); };
+  const open = (it: NewsItem) => {
+    setSelId(selId === it.id ? null : it.id);
+    if (!seen.includes(it.id)) { const v = [...seen, it.id]; setSeen(v); store.set("gvg_news_seen", v); }
+  };
+  const hide = (it: NewsItem) => { const v = [...hidden, it.id]; setHidden(v); store.set("gvg_news_hidden", v); setSelId(null); };
   async function toTodoist(it: NewsItem) {
     setBusy(true);
     try {
@@ -82,9 +83,14 @@ export default function NewsRadar({ onClose, onWatchlist, toast, reload }: Props
     setBusy(false);
   }
 
-  const counts = (s: Sector) => (data?.items ?? []).filter((i) => i.sector === s && !hidden.includes(i.id)).length;
-  const oilCounts = (a: OilArea) => (data?.items ?? []).filter((i) => i.oil === a && !hidden.includes(i.id)).length;
+  const counts = (s: Sector) => all.filter((i) => i.sector === s).length;
+  const oilCounts = (a: OilArea) => all.filter((i) => i.oil === a).length;
   const okSources = data?.sources.filter((s) => s.ok).length ?? 0;
+  const QUAD: Record<Sector, { x: number; y: number; w: number; h: number }> = {
+    oilgas: { x: CX, y: 0, w: 390 - CX, h: CY }, kansen: { x: 0, y: 0, w: CX, h: CY },
+    local: { x: 0, y: CY, w: CX, h: 340 - CY }, world: { x: CX, y: CY, w: 390 - CX, h: 340 - CY },
+  };
+  const zoneName = filter === "all" ? "Alles, belangrijkste eerst" : SECTORS[filter].name + (oil ? ` · ${OIL[oil]}` : "");
 
   return (
     <div className="nr" role="dialog" aria-modal="true" aria-label="Nieuwsradar">
@@ -95,15 +101,51 @@ export default function NewsRadar({ onClose, onWatchlist, toast, reload }: Props
           </button>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div className="wm brand nr-wm">GVG · OGEN</div>
-            <div className="eyebrow">{data ? `${data.items.length} signalen · ververst ${new Date(data.fetchedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Radar zoekt…"}</div>
+            <div className="eyebrow">{data ? `${all.length} signalen · ververst ${new Date(data.fetchedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Radar zoekt…"}</div>
           </div>
-          <button className="btn small" onClick={() => setList((l) => !l)} aria-pressed={list}>{list ? "Radar" : "Lijst"}</button>
         </header>
 
-        <div className="nr-filters" role="group" aria-label="Filter">
-          <button aria-pressed={filter === "all"} onClick={() => { setFilter("all"); setOil(null); }}>Alles</button>
+        {err && <div className="banner" role="alert">Radar kon geen nieuws laden: {err} <button className="btn small" onClick={() => load(true)}>Opnieuw</button></div>}
+
+        <div className="nr-scope">
+          <svg viewBox="0 0 390 340" role="group" aria-label="Drakenoog-radar: tik op een zone">
+            <defs>
+              <radialGradient id="nr-iris" cx="50%" cy="50%" r="50%"><stop offset="0%" stopColor="#f6a15a" stopOpacity=".55" /><stop offset="60%" stopColor="#f05a2c" stopOpacity=".25" /><stop offset="100%" stopColor="#6d1a10" stopOpacity=".1" /></radialGradient>
+              <clipPath id="nr-eye"><path d={EYE} /></clipPath>
+            </defs>
+            <path d={EYE} fill="#121014" stroke="#f05a2c" strokeWidth="3" />
+            <g clipPath="url(#nr-eye)" pointerEvents="none">
+              {filter !== "all" && <rect x={QUAD[filter].x} y={QUAD[filter].y} width={QUAD[filter].w} height={QUAD[filter].h} fill={SECTORS[filter].color} opacity=".2" />}
+              <ellipse cx={CX} cy={CY} rx={RX} ry={RY} fill="url(#nr-iris)" />
+              {[0.33, 0.66, 1].map((k) => <ellipse key={k} cx={CX} cy={CY} rx={RX * k} ry={RY * k} fill="none" stroke="#f05a2c" strokeOpacity={0.6 - k * 0.3} />)}
+              <line x1="0" y1={CY} x2="390" y2={CY} stroke="#f05a2c" strokeOpacity=".45" strokeWidth="1.5" />
+              <line x1={CX} y1="0" x2={CX} y2="340" stroke="#f05a2c" strokeOpacity=".45" strokeWidth="1.5" />
+              <g className="nr-sweep" style={{ transformOrigin: `${CX}px ${CY}px` }}>
+                <path d={`M${CX} ${CY} L${CX + 173} ${CY - 100} A200 200 0 0 1 ${CX + 200} ${CY}Z`} fill="#f05a2c" opacity=".22" />
+              </g>
+              {blips.map(({ it, x, y, size }) => (
+                <circle key={it.id} cx={x} cy={y} r={size} fill={SECTORS[it.sector].color} stroke="#121014" strokeWidth="1.5"
+                  opacity={filter !== "all" && filter !== it.sector ? 0.2 : seen.includes(it.id) ? 0.5 : 1} />
+              ))}
+            </g>
+            <ellipse cx={CX} cy={CY} rx="10" ry="40" fill="#121014" stroke="#f6a15a" strokeWidth="1.5" pointerEvents="none" />
+            {(Object.keys(SECTORS) as Sector[]).map((s) => (
+              <g key={s} className="nr-zone" role="button" tabIndex={0} aria-label={`${SECTORS[s].name}, ${counts(s)} berichten`} aria-pressed={filter === s}
+                onClick={() => zone(filter === s ? "all" : s)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); zone(filter === s ? "all" : s); } }}>
+                <rect x={QUAD[s].x} y={QUAD[s].y} width={QUAD[s].w} height={QUAD[s].h} fill="transparent" />
+                <text x={SECTORS[s].lx} y={SECTORS[s].ly} textAnchor={SECTORS[s].anchor} fill={SECTORS[s].color} fontSize="12" fontWeight="800" letterSpacing=".06em" opacity={filter === "all" || filter === s ? 1 : 0.45}>
+                  {SECTORS[s].name.toUpperCase()} · {counts(s)}
+                </text>
+              </g>
+            ))}
+          </svg>
+          <p className="nr-hint">{data ? "Tik op een zone van het oog om alles daarin te zien." : "Even geduld, de radar leest je bronnen…"}</p>
+        </div>
+
+        <div className="nr-filters" role="group" aria-label="Zone">
+          <button aria-pressed={filter === "all"} onClick={() => zone("all")}>Alles</button>
           {(Object.keys(SECTORS) as Sector[]).map((s) => (
-            <button key={s} aria-pressed={filter === s} onClick={() => { setFilter(s); setOil(null); }}>
+            <button key={s} aria-pressed={filter === s} onClick={() => zone(s)}>
               <i style={{ background: SECTORS[s].color }} />{SECTORS[s].name} <small>{counts(s) || ""}</small>
             </button>
           ))}
@@ -111,92 +153,46 @@ export default function NewsRadar({ onClose, onWatchlist, toast, reload }: Props
         {filter === "oilgas" && (
           <div className="nr-filters nr-sub" role="group" aria-label="Olie en gas per vlak">
             {(Object.keys(OIL) as OilArea[]).map((a) => (
-              <button key={a} aria-pressed={oil === a} onClick={() => setOil(oil === a ? null : a)}>{OIL[a]} <small>{oilCounts(a) || ""}</small></button>
+              <button key={a} aria-pressed={oil === a} onClick={() => { setOil(oil === a ? null : a); setSelId(null); }}>{OIL[a]} <small>{oilCounts(a) || ""}</small></button>
             ))}
           </div>
         )}
 
-        {err && <div className="banner" role="alert">Radar kon geen nieuws laden: {err} <button className="btn small" onClick={() => load(true)}>Opnieuw</button></div>}
-
-        {!list ? (
-          <div className="nr-scope">
-            <svg viewBox="0 0 390 340" role="img" aria-label="Drakenoog-radar met nieuws per sector">
-              <defs>
-                <radialGradient id="nr-iris" cx="50%" cy="50%" r="50%"><stop offset="0%" stopColor="#f6a15a" stopOpacity=".55" /><stop offset="60%" stopColor="#f05a2c" stopOpacity=".25" /><stop offset="100%" stopColor="#6d1a10" stopOpacity=".1" /></radialGradient>
-                <clipPath id="nr-eye"><path d={EYE} /></clipPath>
-              </defs>
-              <path d={EYE} fill="#121014" stroke="#f05a2c" strokeWidth="3" />
-              <g clipPath="url(#nr-eye)">
-                <ellipse cx={CX} cy={CY} rx={RX} ry={RY} fill="url(#nr-iris)" />
-                {[0.33, 0.66, 1].map((k) => <ellipse key={k} cx={CX} cy={CY} rx={RX * k} ry={RY * k} fill="none" stroke="#f05a2c" strokeOpacity={0.6 - k * 0.3} />)}
-                <line x1={CX - RX} y1={CY} x2={CX + RX} y2={CY} stroke="#f05a2c" strokeOpacity=".25" />
-                <line x1={CX} y1={CY - RY - 20} x2={CX} y2={CY + RY + 20} stroke="#f05a2c" strokeOpacity=".25" />
-                <g className="nr-sweep" style={{ transformOrigin: `${CX}px ${CY}px` }}>
-                  <path d={`M${CX} ${CY} L${CX + 173} ${CY - 100} A200 200 0 0 1 ${CX + 200} ${CY}Z`} fill="#f05a2c" opacity=".22" />
-                </g>
-                {blips.map(({ it, x, y, size }) => {
-                  const on = sel?.id === it.id, old = seen.includes(it.id);
-                  return (
-                    <g key={it.id} className="nr-blip" onClick={() => pick(it)}>
-                      <circle cx={x} cy={y} r={size + 10} fill="transparent" />
-                      {on && <circle cx={x} cy={y} r={size + 6} fill="none" stroke="#efe9dc" strokeWidth="2" className="nr-ping" />}
-                      <circle cx={x} cy={y} r={size} fill={SECTORS[it.sector].color} opacity={old && !on ? 0.45 : 1} stroke="#121014" strokeWidth="2" />
-                      {it.video && <path d={`M${x - 2} ${y - 3} L${x + 3} ${y} L${x - 2} ${y + 3}Z`} fill="#121014" />}
-                    </g>
-                  );
-                })}
-              </g>
-              <ellipse cx={CX} cy={CY} rx="10" ry="40" fill="#121014" stroke="#f6a15a" strokeWidth="1.5" pointerEvents="none" />
-              {(Object.keys(SECTORS) as Sector[]).map((s) => (
-                <text key={s} x={SECTORS[s].lx} y={SECTORS[s].ly} textAnchor={SECTORS[s].anchor} fill={SECTORS[s].color} fontSize="11" fontWeight="800" letterSpacing=".06em">{SECTORS[s].name.toUpperCase()}</text>
-              ))}
-            </svg>
-            <p className="nr-hint">{data ? "Dichter bij de pupil = belangrijker voor jou. Tik op een stip." : "Even geduld, de radar leest je bronnen…"}</p>
-          </div>
-        ) : (
-          <div className="nr-list">
-            {items.map((it) => (
-              <button key={it.id} className={"nr-row" + (sel?.id === it.id ? " on" : "")} onClick={() => { pick(it); setList(false); }}>
-                {it.image ? <img src={it.image} alt="" referrerPolicy="no-referrer" loading="lazy" /> : <span className="nr-ph" style={{ background: SECTORS[it.sector].color }} />}
-                <span style={{ minWidth: 0 }}>
-                  <span className="nr-kick" style={{ color: SECTORS[it.sector].color }}>{SECTORS[it.sector].name}{it.oil ? ` · ${OIL[it.oil]}` : ""}{it.video ? " · video" : ""}</span>
-                  <span className="nr-rt">{it.title}</span>
-                  <span className="note">{it.source} · {ago(it.published)}</span>
-                </span>
-              </button>
-            ))}
-            {data && !items.length && <div className="empty">Niets in dit filter.</div>}
-          </div>
-        )}
-
-        {sel && (
-          <article className="nr-card">
-            <div className="nr-head">
-              {sel.image
-                ? <a href={sel.url} target="_blank" rel="noopener noreferrer" className="nr-img"><img src={sel.image} alt="" referrerPolicy="no-referrer" />{sel.video && <span className="nr-play" aria-label="Video">▶</span>}</a>
-                : <span className="nr-img nr-ph" style={{ background: `linear-gradient(160deg, ${SECTORS[sel.sector].color}, #0d1c6b)` }} />}
-              <div style={{ minWidth: 0 }}>
-                <div className="nr-kick" style={{ color: SECTORS[sel.sector].color }}>{SECTORS[sel.sector].name}{sel.oil ? ` · ${OIL[sel.oil]}` : ""}{sel.video ? " · video" : ""}</div>
-                <h2 className="nr-title">{sel.title}</h2>
-                <div className="note">{sel.source} · {ago(sel.published)}</div>
+        <div className="sec-h"><h2 className="nr-zh">{zoneName}</h2><span className="note">{items.length} berichten · {items.filter((i) => seen.includes(i.id)).length} bekeken</span></div>
+        <div className="nr-list">
+          {items.map((it) => {
+            const on = selId === it.id;
+            return (
+              <div key={it.id} className={"nr-item" + (on ? " on" : "") + (seen.includes(it.id) && !on ? " seen" : "")}>
+                <button className="nr-row" onClick={() => open(it)} aria-expanded={on}>
+                  {it.image ? <img src={it.image} alt="" referrerPolicy="no-referrer" loading="lazy" /> : <span className="nr-ph" style={{ background: `linear-gradient(160deg, ${SECTORS[it.sector].color}, #0d1c6b)` }} />}
+                  <span style={{ minWidth: 0 }}>
+                    <span className="nr-kick" style={{ color: SECTORS[it.sector].color }}>{SECTORS[it.sector].name}{it.oil ? ` · ${OIL[it.oil]}` : ""}{it.video ? " · video" : ""}</span>
+                    <span className="nr-rt">{it.title}</span>
+                    <span className="note">{it.source} · {ago(it.published)}</span>
+                  </span>
+                </button>
+                {on && (
+                  <div className="nr-more">
+                    {it.summary && <p className="nr-sum">{it.summary.length > 260 ? it.summary.slice(0, 257) + "…" : it.summary}</p>}
+                    <p className="nr-why"><b>Waarom jij:</b> {it.why} <b>Doe:</b> {it.todo}</p>
+                    <div className="nr-act">
+                      <button className="btn primary" disabled={busy || added.includes(it.id)} onClick={() => toTodoist(it)}>{added.includes(it.id) ? "✓ In Todoist" : "+ Todoist"}</button>
+                      <a className="btn" href={it.url} target="_blank" rel="noopener noreferrer">{it.video ? "Kijk" : "Lees"}</a>
+                      <button className="btn nr-x" onClick={() => hide(it)} aria-label="Niet interessant, verbergen">✕</button>
+                    </div>
+                  </div>
+                )}
               </div>
-            </div>
-            {sel.summary && <p className="nr-sum">{sel.summary.length > 220 ? sel.summary.slice(0, 217) + "…" : sel.summary}</p>}
-            <p className="nr-why"><b>Waarom jij:</b> {sel.why} <b>Doe:</b> {sel.todo}</p>
-            <div className="nr-act">
-              <button className="btn primary" disabled={busy || added.includes(sel.id)} onClick={() => toTodoist(sel)}>{added.includes(sel.id) ? "✓ In Todoist" : "+ Todoist"}</button>
-              <a className="btn" href={sel.url} target="_blank" rel="noopener noreferrer">{sel.video ? "Kijk" : "Lees"}</a>
-              <button className="btn" onClick={next}>Volgende ›</button>
-              <button className="btn nr-x" onClick={() => hide(sel)} aria-label="Niet interessant, verbergen">✕</button>
-            </div>
-            <div className="nr-foot">
-              <span>{items.filter((i) => seen.includes(i.id)).length} van {items.length} bekeken</span>
-              <button onClick={onWatchlist}>Jouw kijk- en leeslijst</button>
-              <button onClick={() => load(true)} title={data ? data.sources.filter((s) => !s.ok).map((s) => s.name).join(", ") : ""}>{okSources}/{data?.sources.length ?? 0} bronnen · ververs</button>
-            </div>
-          </article>
-        )}
-        {data && !sel && !err && <div className="empty">Geen nieuws in dit filter. Kies een ander vlak.</div>}
+            );
+          })}
+          {data && !items.length && <div className="empty">Niets in deze zone. Kies een andere.</div>}
+        </div>
+
+        <div className="nr-foot">
+          <button onClick={onWatchlist}>Jouw kijk- en leeslijst</button>
+          <button onClick={() => load(true)} title={data ? data.sources.filter((s) => !s.ok).map((s) => s.name).join(", ") : ""}>{okSources}/{data?.sources.length ?? 0} bronnen · ververs</button>
+        </div>
       </div>
     </div>
   );
