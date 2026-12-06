@@ -5,7 +5,7 @@ import { areaSeverity, type Item, type TaskDTO, type ExpiryDTO, type TodoDTO, ty
 import { AddSheet, Pick, PersonFields } from "./AddSheet";
 import { HomeBody3D } from "./Body3D";
 import { sound } from "@/lib/sound";
-import { Sheet, api, json, type ToastMsg } from "./ui";
+import { DueField, Sheet, api, json, type ToastMsg } from "./ui";
 import { PhotoButton } from "./Camera";
 import NewsRadar from "./NewsRadar";
 
@@ -176,7 +176,7 @@ function TaskSheet({ task, onClose, reload, toast }: { task: TaskDTO; onClose: (
       <div className="form">
         <button className="btn ok big" onClick={done} disabled={!!busy}>{busy === "done" ? "Completing…" : "✓ Done"}</button>
         <div className="field"><label htmlFor="et">Task</label><input id="et" value={content} onChange={(e) => setContent(e.target.value)} /></div>
-        <div className="field"><label htmlFor="ed">When (plain words work, empty = no date)</label><input id="ed" value={due} onChange={(e) => setDue(e.target.value)} placeholder="tomorrow 9am" /></div>
+        <DueField id="ed" label="Wanneer (leeg = geen datum)" value={due} onChange={setDue} />
         <div className="field"><label>Body part</label><AreaPick value={area} onChange={setArea} /></div>
         <div className="field"><label htmlFor="en">Notes</label><textarea id="en" value={desc} onChange={(e) => setDesc(e.target.value)} /></div>
         <div className="actions">

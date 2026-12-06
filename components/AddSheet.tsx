@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { AREAS, AREA_ORDER, type AreaId } from "@/lib/config";
 import type { PersonDTO } from "@/lib/today";
-import { Sheet, api, json, type ToastMsg } from "./ui";
+import { DueField, Sheet, api, json, type ToastMsg } from "./ui";
 
 type Common = { onClose: () => void; reload: () => Promise<void>; toast: (t: ToastMsg) => void };
 
@@ -39,7 +39,7 @@ function BrainForm(c: Common) {
     <form className="form" onSubmit={(e) => { e.preventDefault(); if (mode === "Idee") run("/api/add", "POST", { kind: "idea", idea: text, note }); else run("/api/tasks", "POST", { content: text, due, area: "brain", description: note }); }}>
       <Pick label="Soort" options={["Idee", "Taak"] as const} value={mode} onChange={setMode} />
       <F id="a1" label={mode === "Idee" ? "Het idee, in één zin" : "Wat"}><input id="a1" value={text} onChange={(e) => setText(e.target.value)} autoFocus /></F>
-      {mode === "Taak" && <F id="a2" label="Wanneer (gewone woorden mag)"><input id="a2" value={due} onChange={(e) => setDue(e.target.value)} placeholder="morgen, vrijdag 17:00" /></F>}
+      {mode === "Taak" && <DueField id="a2" label="Wanneer (mag leeg)" value={due} onChange={setDue} />}
       <F id="a3" label="Notitie (mag leeg)"><textarea id="a3" value={note} onChange={(e) => setNote(e.target.value)} /></F>
       <button className="btn primary big" disabled={busy || !text.trim()}>{busy ? "Bezig…" : mode === "Idee" ? "Idee bewaren" : "Taak toevoegen"}</button>
       <p className="note">{mode === "Idee" ? "Gaat naar Notion · Ideas" : "Gaat naar Todoist met @brain"}</p>
@@ -123,7 +123,7 @@ function HeartForm(c: Common) {
         <>
           <F id="f1" label="Met wie"><input id="f1" value={who} onChange={(e) => setWho(e.target.value)} autoFocus /></F>
           <F id="f2" label="Waarover (mag leeg)"><input id="f2" value={what} onChange={(e) => setWhat(e.target.value)} /></F>
-          <F id="f3" label="Wanneer"><input id="f3" value={due} onChange={(e) => setDue(e.target.value)} placeholder="dinsdag, over 3 dagen" /></F>
+          <DueField id="f3" label="Wanneer" value={due} onChange={setDue} placeholder="of in woorden: dinsdag, over 3 dagen" />
         </>
       )}
       <button className="btn primary big" disabled={busy || (mode === "Persoon" ? !p.name?.trim() : !who.trim())}>{busy ? "Bezig…" : mode === "Persoon" ? "Persoon bewaren" : "Follow-up toevoegen"}</button>
@@ -146,7 +146,7 @@ function BellyForm(c: Common) {
       <F id="b1" label="Bedrag"><input id="b1" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus /></F>
       <F label="Munt"><Pick label="Munt" options={CUR} value={cur} onChange={setCur} /></F>
       <F id="b2" label={kind === "Ontvangen" ? "Van wie" : kind === "Betalen" ? "Aan wie" : "Waarover"}><input id="b2" value={who} onChange={(e) => setWho(e.target.value)} /></F>
-      <F id="b3" label="Wanneer (mag leeg)"><input id="b3" value={due} onChange={(e) => setDue(e.target.value)} placeholder="vrijdag, 1 december" /></F>
+      <DueField id="b3" label="Wanneer (mag leeg)" value={due} onChange={setDue} placeholder="of in woorden: vrijdag, elke 1e van de maand" />
       <F id="b4" label="Notitie (mag leeg)"><textarea id="b4" value={note} onChange={(e) => setNote(e.target.value)} /></F>
       <button className="btn primary big" disabled={busy || (!amount.trim() && !who.trim())}>{busy ? "Bezig…" : "Onthouden"}</button>
       <p className="note">Wordt een herinnering in Todoist met @money. Buik licht op tot je hem afvinkt.</p>
