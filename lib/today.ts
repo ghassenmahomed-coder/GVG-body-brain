@@ -16,7 +16,7 @@ export type TodayDTO = { tasks: TaskDTO[]; expiry: ExpiryDTO[]; pages: PageDTO[]
 export type Item = {
   key: string; area: AreaId; title: string; detail: string; sev: 0 | 1 | 2; when: string; sortDate?: number; source: string;
   kind: "task" | "expiry" | "page" | "gym" | "todo" | "mail" | "money" | "person";
-  theirMove?: boolean; task?: TaskDTO; expiry?: ExpiryDTO; todo?: TodoDTO; person?: PersonDTO; url?: string;
+  theirMove?: boolean; quiet?: boolean; group?: string; task?: TaskDTO; expiry?: ExpiryDTO; todo?: TodoDTO; person?: PersonDTO; url?: string;
 };
 
 export function buildItems(data: TodayDTO | null, sets: GymSet[], stats: Record<Muscle, MuscleStat> | null, now = new Date()): Item[] {
@@ -31,17 +31,19 @@ export function buildItems(data: TodayDTO | null, sets: GymSet[], stats: Record<
       const n = -dayDiff(new Date(t.addedAt), now);
       sev = n >= 14 ? 2 : n >= 3 ? 1 : 0; when = n === 0 ? "new" : `${n}d waiting`;
     }
-    items.push({ key: "t" + t.id, area: t.area, title: t.content, detail: t.description.split("\n")[0].slice(0, 140) || t.project, sev, when, sortDate, source: "Todoist", kind: "task", task: t, url: t.url });
+    items.push({ key: "t" + t.id, area: t.area, title: t.content, detail: t.description.split("\n")[0].slice(0, 140) || t.project, sev, when, sortDate, source: "Todoist", kind: "task", task: t, url: t.url, group: t.project || "Todoist" });
   });
   // Open to-dos from any Notion page: they always count as "to do"; a date in the to-do makes it red when late.
+  // Calm rule: an undated to-do is listed in its body part but does not glow. Only a "Next step" glows without a date
+  // (a watch/read item on Eyes never does).
   data?.todos?.forEach((t) => {
-    let sev: 0 | 1 | 2 = 1, when = t.next ? "next step" : "to do", sortDate: number | undefined;
+    let sev: 0 | 1 | 2 = t.next && t.area !== "eyes" ? 1 : 0, when = t.next ? "next step" : "to do", sortDate: number | undefined;
     if (t.due) {
       const d = parseDue(t.due); const n = dayDiff(d, now);
       // Same as Todoist: red when late, amber today/tomorrow, calm (in Coming up) when further away.
       sev = n < 0 ? 2 : n <= 1 ? 1 : 0; when = relDue(d, now); sortDate = d.getTime();
     }
-    items.push({ key: "n" + t.id, area: t.area, title: t.text.length > 120 ? t.text.slice(0, 117) + "…" : t.text, detail: t.next ? `${t.page} · next step` : t.page, sev, when, sortDate, source: "Notion", kind: "todo", todo: t, url: t.url });
+    items.push({ key: "n" + t.id, area: t.area, title: t.text.length > 120 ? t.text.slice(0, 117) + "…" : t.text, detail: t.next ? `${t.page} · next step` : t.page, sev, when, sortDate, source: "Notion", kind: "todo", todo: t, url: t.url, group: t.page });
   });
   // People you are busy with (calm) or owe a follow-up (amber, red when late).
   data?.people?.forEach((p) => {
@@ -60,7 +62,7 @@ export function buildItems(data: TodayDTO | null, sets: GymSet[], stats: Record<
     if (accounts.size > 1 && m.account) m = { ...m, subject: `${m.account.split("@")[0]} · ${m.subject}` };
     if (m.waiting === "you" && m.auto) {
       // Newsletters, alerts, receipts: listed under Heart for 7 days, never glowing.
-      items.push({ key: "m" + m.id, area: "heart", title: `${m.unread ? "● " : ""}Mail from ${m.who}`, detail: m.subject, sev: 0, when: n === 0 ? "today" : `${n}d ago`, sortDate: new Date(m.at).getTime(), source: "Gmail", kind: "mail", url: m.url });
+      items.push({ key: "m" + m.id, area: "heart", title: `${m.unread ? "● " : ""}Mail from ${m.who}`, detail: m.subject, sev: 0, when: n === 0 ? "today" : `${n}d ago`, sortDate: new Date(m.at).getTime(), source: "Gmail", kind: "mail", url: m.url, quiet: true });
     } else if (m.waiting === "you") {
       const sev: 0 | 1 | 2 = n >= 7 ? 2 : n >= 2 ? 1 : 0;
       items.push({ key: "m" + m.id, area: "heart", title: `${m.unread ? "● " : ""}Reply to ${m.who}`, detail: m.subject, sev, when: n === 0 ? "today" : `${n}d waiting`, source: "Gmail", kind: "mail", url: m.url });
@@ -105,7 +107,7 @@ export function buildItems(data: TodayDTO | null, sets: GymSet[], stats: Record<
   if (stats) {
     const ws = sod(now).getTime();
     if (WEEK.gymDays.includes(now.getDay()) && !sets.some((s) => s.ts >= ws))
-      items.push({ key: "g-day", area: "muscles", title: "Gym day", detail: "Today's plan is ready in the Gym tab", sev: 1, when: "today", source: "Weekschema", kind: "gym" });
+      items.push({ key: "g-day", area: "muscles", title: "Gym day", detail: WEEK.workDays[now.getDay()] ? `After work (from ${WEEK.workDays[now.getDay()]}). Today's plan is ready in the Gym tab` : "Today's plan is ready in the Gym tab", sev: 1, when: WEEK.workDays[now.getDay()] && WEEK.workDays[now.getDay()] !== WEEK.workUntil ? `from ${WEEK.workDays[now.getDay()]}` : "today", source: "Weekschema", kind: "gym" });
     const faded = MUSCLE_KEYS.filter((m) => stats[m].faded);
     if (faded.length) items.push({ key: "g-fade", area: "muscles", title: "Fading: " + faded.map((m) => MUSCLES[m].toLowerCase()).join(", "), detail: "Not trained in 10+ days", sev: 1, when: "fading", source: "Workout log", kind: "gym" });
   }

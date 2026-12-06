@@ -12,7 +12,7 @@ import { Toast, api, type ToastMsg } from "./ui";
 import { sound } from "@/lib/sound";
 
 function afterWork(d: Date) {
-  if (WEEK.gymDays.includes(d.getDay())) return "gym";
+  if (WEEK.gymDays.includes(d.getDay())) return d.getDay() === 6 ? `gym from ${WEEK.workDays[6]}` : "gym";
   if (WEEK.motorDays.includes(d.getDay())) return "motorrijles from 17:00";
   return "";
 }
@@ -64,8 +64,9 @@ export default function App() {
   useEffect(() => {
     const v = () => { if (document.visibilityState === "visible") { loadToday(); } };
     document.addEventListener("visibilitychange", v);
-    // New mail, tasks and to-dos show up by themselves: refresh every minute while the app is open.
-    const t = setInterval(() => { if (document.visibilityState === "visible") loadToday(); }, 60_000);
+    // New mail, tasks and to-dos show up by themselves: refresh every 5 minutes while the app is open
+    // (and every time you come back to it). Every minute was more load on Notion/Gmail than it gives.
+    const t = setInterval(() => { if (document.visibilityState === "visible") loadToday(); }, 5 * 60_000);
     return () => { document.removeEventListener("visibilitychange", v); clearInterval(t); };
   }, [loadToday]);
 
@@ -93,8 +94,8 @@ export default function App() {
         </nav>
       </header>
       <div className="planline">
-        {now.getDay() >= 1 && now.getDay() <= 5 && <span><b>Work</b> until {WEEK.workUntil}</span>}
-        {afterWork(now) && <span><b>{now.getDay() >= 1 && now.getDay() <= 5 ? "After work" : "Today"}</b> {afterWork(now)}</span>}
+        {WEEK.workDays[now.getDay()] && <span><b>Work</b> until {WEEK.workDays[now.getDay()]}</span>}
+        {afterWork(now) && <span><b>{WEEK.workDays[now.getDay()] ? "After work" : "Today"}</b> {afterWork(now)}</span>}
         {afterWork(tomorrow) && <span><b>Tomorrow</b> {afterWork(tomorrow)}</span>}
       </div>
       {errors.length > 0 && (
