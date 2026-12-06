@@ -44,6 +44,9 @@ const FEEDS: Feed[] = [
   { name: "Opportunity Desk", url: "https://opportunitydesk.org/feed/", sector: "kansen", weight: 0.45 },
   { name: "Rest of World", url: "https://restofworld.org/feed/latest", sector: "world", weight: 0.35 },
   { name: "Mongabay", url: "https://news.mongabay.com/feed/", sector: "world", weight: 0.3 },
+  { name: "Global Voices", url: "https://globalvoices.org/feed/", sector: "world", weight: 0.35 },
+  { name: "The Conversation", url: "https://theconversation.com/global/articles.atom", sector: "world", weight: 0.35 },
+  { name: "Al Jazeera", url: "https://www.aljazeera.com/xml/rss/all.xml", sector: "world", weight: 0.3 },
   // Focused searches for the names that matter to you, from any outlet that writes about them.
   { name: "Staatsolie & offshore", url: gn("Staatsolie OR GranMorgu OR \"Blok 58\" OR \"offshore Suriname\""), sector: "oilgas", weight: 0.75 },
   { name: "Suriname oil (EN)", url: gn("Suriname oil OR Staatsolie OR \"Block 58\" OR Halliburton Suriname", "en", "US"), sector: "oilgas", weight: 0.7 },
@@ -211,8 +214,15 @@ export async function loadNews(): Promise<NewsDTO> {
   });
   items.sort((a, b) => b.score - a.score);
   // Calm by design: the 10 that matter most today, with a fair mix (oil and gas up to 5, others up to 3).
+  // Every zone first gets its own seats (best items of that zone), then the rest go to the highest scores.
+  const SEATS: Record<Sector, number> = { oilgas: 4, kansen: 2, local: 2, world: 2 };
+  const MAX: Record<Sector, number> = { oilgas: 5, kansen: 3, local: 3, world: 3 };
+  const chosen = new Set<NewsItem>();
+  for (const s of Object.keys(SEATS) as Sector[]) items.filter((it) => it.sector === s).slice(0, SEATS[s]).forEach((it) => chosen.add(it));
   const per: Record<Sector, number> = { oilgas: 0, kansen: 0, local: 0, world: 0 };
-  const picked = items.filter((it) => (per[it.sector]++ < (it.sector === "oilgas" ? 5 : 3))).slice(0, 10);
+  chosen.forEach((it) => per[it.sector]++);
+  for (const it of items) { if (chosen.size >= 10) break; if (!chosen.has(it) && per[it.sector] < MAX[it.sector]) { chosen.add(it); per[it.sector]++; } }
+  const picked = items.filter((it) => chosen.has(it));
   await Promise.all(picked.map(async (it) => { if (!it.image) it.image = await ogImage(it.url); }));
   return { items: picked, fetchedAt: now, sources };
 }

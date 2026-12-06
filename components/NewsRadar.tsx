@@ -191,8 +191,9 @@ export default function NewsRadar({ onClose, onWatchlist, toast, reload }: Props
 
         <div className="nr-foot">
           <button onClick={onWatchlist}>Jouw kijk- en leeslijst</button>
-          <button onClick={() => load(true)} title={data ? data.sources.filter((s) => !s.ok).map((s) => s.name).join(", ") : ""}>{okSources}/{data?.sources.length ?? 0} bronnen · ververs</button>
+          <button onClick={() => load(true)}>{okSources}/{data?.sources.length ?? 0} bronnen · ververs</button>
         </div>
+        {data && data.sources.some((s) => !s.ok) && <p className="note" style={{ margin: 0 }}>Werkt nu niet: {data.sources.filter((s) => !s.ok).map((s) => s.name).join(", ")}</p>}
       </div>
     </div>
   );
