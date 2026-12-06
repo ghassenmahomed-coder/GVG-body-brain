@@ -7,6 +7,7 @@ import { HomeBody3D } from "./Body3D";
 import { sound } from "@/lib/sound";
 import { Sheet, api, json, type ToastMsg } from "./ui";
 import { PhotoButton } from "./Camera";
+import NewsRadar from "./NewsRadar";
 
 type Props = { items: Item[]; loading: boolean; onGym: () => void; reload: () => Promise<void>; toast: (t: ToastMsg) => void; gymDaysWeek: number };
 
@@ -27,6 +28,7 @@ export default function TodayView({ items, loading, onGym, reload, toast, gymDay
   const [area, setArea] = useState<AreaId | null>(null);
   const [open, setOpen] = useState<Item | null>(null);
   const [adding, setAdding] = useState<AreaId | null>(null);
+  const [radar, setRadar] = useState(false);
   const sev = areaSeverity(items);
   const sheetUrl = items.find((i) => i.kind === "money" && i.url)?.url;
 
@@ -34,7 +36,7 @@ export default function TodayView({ items, loading, onGym, reload, toast, gymDay
   const now = Date.now();
   const upcoming = items.filter((i) => (i.kind === "task" || i.kind === "todo") && i.sev === 0 && i.sortDate && i.sortDate - now < 8 * 86400000).sort((a, b) => a.sortDate! - b.sortDate!);
   const openItem = (it: Item) => (it.kind === "gym" ? onGym() : setOpen(it));
-  const pick = (a: AreaId) => (a === "muscles" ? onGym() : setArea(a));
+  const pick = (a: AreaId) => (a === "muscles" ? onGym() : a === "eyes" ? setRadar(true) : setArea(a));
 
   return (
     <section className="grid">
@@ -100,6 +102,7 @@ export default function TodayView({ items, loading, onGym, reload, toast, gymDay
           {open.url && <a className="btn primary" href={open.url} target="_blank" rel="noopener noreferrer">Open in {open.source === "Gmail" ? "Gmail" : open.source === "Sheets" ? "the sheet" : "Notion"}</a>}
         </Sheet>
       )}
+      {radar && <NewsRadar onClose={() => setRadar(false)} onWatchlist={() => { setRadar(false); setArea("eyes"); }} toast={toast} reload={reload} />}
       {adding && <AddSheet initial={adding} onGym={onGym} onClose={() => setAdding(null)} reload={reload} toast={toast} />}
     </section>
   );
