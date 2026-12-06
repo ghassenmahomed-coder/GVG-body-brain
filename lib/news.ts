@@ -210,9 +210,9 @@ export async function loadNews(): Promise<NewsDTO> {
     }
   });
   items.sort((a, b) => b.score - a.score);
-  // Keep a fair mix: at most 14 per sector, 40 in total.
+  // Calm by design: the 10 that matter most today, with a fair mix (oil and gas up to 5, others up to 3).
   const per: Record<Sector, number> = { oilgas: 0, kansen: 0, local: 0, world: 0 };
-  const picked = items.filter((it) => (per[it.sector]++ < (it.sector === "oilgas" ? 18 : 12))).slice(0, 48);
-  await Promise.all(picked.slice(0, 24).map(async (it) => { if (!it.image) it.image = await ogImage(it.url); }));
+  const picked = items.filter((it) => (per[it.sector]++ < (it.sector === "oilgas" ? 5 : 3))).slice(0, 10);
+  await Promise.all(picked.map(async (it) => { if (!it.image) it.image = await ogImage(it.url); }));
   return { items: picked, fetchedAt: now, sources };
 }

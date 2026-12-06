@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WEEK } from "@/lib/config";
 import { WD, fmt, sod } from "@/lib/dates";
 import { muscleStats, weekStart, type GymSet, type Muscle } from "@/lib/gym";
@@ -12,7 +12,7 @@ import { Toast, api, type ToastMsg } from "./ui";
 import { sound } from "@/lib/sound";
 
 function afterWork(d: Date) {
-  if (WEEK.gymDays.includes(d.getDay())) return "gym";
+  if (WEEK.gymDays.includes(d.getDay())) return d.getDay() === 6 ? `gym from ${WEEK.workDays[6]}` : "gym";
   if (WEEK.motorDays.includes(d.getDay())) return "motorrijles from 17:00";
   return "";
 }
@@ -36,11 +36,17 @@ export default function App() {
     return () => window.removeEventListener("hashchange", route);
   }, []);
 
+  const retries = useRef(0);
+  const loadTodayRef = useRef<(() => Promise<void>) | null>(null);
   const loadToday = useCallback(async () => {
     try {
       const d = await api<TodayDTO>("/api/today");
-      setToday(d); setErrors(d.errors);
-    } catch (e) { setErrors([(e as Error).message]); }
+      // Keep Workout log / Check-ins errors; only replace the ones from this endpoint.
+      setToday(d); setErrors((x) => [...x.filter((m) => /^(Workout log|Check-ins):/.test(m)), ...d.errors]);
+      // A cold server can run out of time scanning Notion: fetch again soon so no to-do goes missing.
+      if (d.todosPartial && retries.current < 3) { retries.current++; setTimeout(() => { loadTodayRef.current?.(); }, 8000); }
+      else if (!d.todosPartial) retries.current = 0;
+    } catch (e) { setErrors((x) => [...x.filter((m) => /^(Workout log|Check-ins):/.test(m)), (e as Error).message]); }
     setLoading(false); setNow(new Date());
   }, []);
   const loadSets = useCallback(async () => {
@@ -52,13 +58,15 @@ export default function App() {
     try { const r = await api<{ checkins: CheckIn[] }>("/api/gym/checkins"); setCheckins(r.checkins); }
     catch (e) { setErrors((x) => [...x, "Check-ins: " + (e as Error).message]); }
   }, []);
+  loadTodayRef.current = loadToday;
   useEffect(() => { loadToday(); loadSets(); loadCheckins(); }, [loadToday, loadSets, loadCheckins]);
   // Refresh when you come back to the app.
   useEffect(() => {
     const v = () => { if (document.visibilityState === "visible") { loadToday(); } };
     document.addEventListener("visibilitychange", v);
-    // New mail, tasks and to-dos show up by themselves: refresh every minute while the app is open.
-    const t = setInterval(() => { if (document.visibilityState === "visible") loadToday(); }, 60_000);
+    // New mail, tasks and to-dos show up by themselves: refresh every 5 minutes while the app is open
+    // (and every time you come back to it). Every minute was more load on Notion/Gmail than it gives.
+    const t = setInterval(() => { if (document.visibilityState === "visible") loadToday(); }, 5 * 60_000);
     return () => { document.removeEventListener("visibilitychange", v); clearInterval(t); };
   }, [loadToday]);
 
@@ -86,8 +94,8 @@ export default function App() {
         </nav>
       </header>
       <div className="planline">
-        {now.getDay() >= 1 && now.getDay() <= 5 && <span><b>Work</b> until {WEEK.workUntil}</span>}
-        {afterWork(now) && <span><b>After work</b> {afterWork(now)}</span>}
+        {WEEK.workDays[now.getDay()] && <span><b>Work</b> until {WEEK.workDays[now.getDay()]}</span>}
+        {afterWork(now) && <span><b>{WEEK.workDays[now.getDay()] ? "After work" : "Today"}</b> {afterWork(now)}</span>}
         {afterWork(tomorrow) && <span><b>Tomorrow</b> {afterWork(tomorrow)}</span>}
       </div>
       {errors.length > 0 && (
