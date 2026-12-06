@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { AREAS, AREA_ORDER, type AreaId } from "@/lib/config";
+import { AREAS, AREA_ORDER, WEEK, type AreaId } from "@/lib/config";
 import { areaSeverity, type Item, type TaskDTO, type ExpiryDTO, type TodoDTO, type PersonDTO } from "@/lib/today";
 import { AddSheet, Pick, PersonFields } from "./AddSheet";
 import { HomeBody3D } from "./Body3D";
@@ -54,8 +54,8 @@ export default function TodayView({ items, loading, onGym, reload, toast, gymDay
       <div className="panel">
         <div className="stats">
           <div className="stat"><div className="v">{items.filter((i) => i.sev === 2).length}</div><div className="k">overdue or lapsed</div></div>
-          <div className="stat"><div className="v">{items.filter((i) => i.area === "heart" && i.sev > 0).length}</div><div className="k">people waiting on you</div></div>
-          <div className="stat"><div className="v">{gymDaysWeek}/4</div><div className="k">gym days this week</div></div>
+          <div className="stat"><div className="v">{items.filter((i) => i.area === "heart" && i.sev > 0 && !i.theirMove).length}</div><div className="k">people waiting on you</div></div>
+          <div className="stat"><div className="v">{gymDaysWeek}/{WEEK.gymDays.length}</div><div className="k">gym days this week</div></div>
         </div>
         <div className="sec">
           <div className="sec-h"><h2>Needs you</h2><span className="note">{loading ? "Loading…" : `${needs.length} item${needs.length === 1 ? "" : "s"}`}</span></div>

@@ -16,7 +16,7 @@ export type TodayDTO = { tasks: TaskDTO[]; expiry: ExpiryDTO[]; pages: PageDTO[]
 export type Item = {
   key: string; area: AreaId; title: string; detail: string; sev: 0 | 1 | 2; when: string; sortDate?: number; source: string;
   kind: "task" | "expiry" | "page" | "gym" | "todo" | "mail" | "money" | "person";
-  task?: TaskDTO; expiry?: ExpiryDTO; todo?: TodoDTO; person?: PersonDTO; url?: string;
+  theirMove?: boolean; task?: TaskDTO; expiry?: ExpiryDTO; todo?: TodoDTO; person?: PersonDTO; url?: string;
 };
 
 export function buildItems(data: TodayDTO | null, sets: GymSet[], stats: Record<Muscle, MuscleStat> | null, now = new Date()): Item[] {
@@ -38,7 +38,8 @@ export function buildItems(data: TodayDTO | null, sets: GymSet[], stats: Record<
     let sev: 0 | 1 | 2 = 1, when = t.next ? "next step" : "to do", sortDate: number | undefined;
     if (t.due) {
       const d = parseDue(t.due); const n = dayDiff(d, now);
-      sev = n < 0 ? 2 : 1; when = relDue(d, now); sortDate = d.getTime();
+      // Same as Todoist: red when late, amber today/tomorrow, calm (in Coming up) when further away.
+      sev = n < 0 ? 2 : n <= 1 ? 1 : 0; when = relDue(d, now); sortDate = d.getTime();
     }
     items.push({ key: "n" + t.id, area: t.area, title: t.text.length > 120 ? t.text.slice(0, 117) + "…" : t.text, detail: t.next ? `${t.page} · next step` : t.page, sev, when, sortDate, source: "Notion", kind: "todo", todo: t, url: t.url });
   });
@@ -64,7 +65,7 @@ export function buildItems(data: TodayDTO | null, sets: GymSet[], stats: Record<
       const sev: 0 | 1 | 2 = n >= 7 ? 2 : n >= 2 ? 1 : 0;
       items.push({ key: "m" + m.id, area: "heart", title: `${m.unread ? "● " : ""}Reply to ${m.who}`, detail: m.subject, sev, when: n === 0 ? "today" : `${n}d waiting`, source: "Gmail", kind: "mail", url: m.url });
     } else if (n >= 4) {
-      items.push({ key: "m" + m.id, area: "heart", title: `No answer yet from ${m.who}`, detail: m.subject, sev: 1, when: `${n}d ago`, source: "Gmail", kind: "mail", url: m.url });
+      items.push({ key: "m" + m.id, area: "heart", title: `No answer yet from ${m.who}`, detail: m.subject, sev: 1, when: `${n}d ago`, source: "Gmail", kind: "mail", url: m.url, theirMove: true });
     }
   });
   // Money sheet: an unfilled month, or a loan repayment that is close or late.
