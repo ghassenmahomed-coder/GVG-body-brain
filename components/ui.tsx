@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export function Sheet({ title, eyebrow, onClose, children }: { title: string; eyebrow?: string; onClose: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLButtonElement>(null);
@@ -62,3 +62,24 @@ export async function api<T = unknown>(url: string, init?: RequestInit): Promise
   return j as T;
 }
 export const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+// "When" for a Todoist task: pick a date and time, or type it in words ("elke maandag", "morgen 9:00").
+export function DueField({ id, label, value, onChange, placeholder }: { id: string; label: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
+  const m = value.match(/^(\d{4}-\d{2}-\d{2})(?: (\d{1,2}:\d{2}))?$/);
+  const [date, setDate] = useState(m ? m[1] : "");
+  const [time, setTime] = useState(m?.[2] ?? "");
+  const [words, setWords] = useState(m ? "" : value);
+  const push = (d: string, t: string, w: string) => onChange(w.trim() ? w : d ? (t ? `${d} ${t}` : d) : "");
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <div className="due">
+        <input id={id} type="date" value={date} aria-label="Datum" onChange={(e) => { setDate(e.target.value); setWords(""); push(e.target.value, time, ""); }} />
+        <input type="time" value={time} aria-label="Tijd" onChange={(e) => { setTime(e.target.value); setWords(""); push(date, e.target.value, ""); }} disabled={!date} />
+        {(date || words) && <button type="button" className="btn small" onClick={() => { setDate(""); setTime(""); setWords(""); onChange(""); }}>Wis</button>}
+      </div>
+      <input aria-label={`${label} in woorden`} value={words} placeholder={placeholder ?? "of in woorden: morgen 9:00, elke maandag"}
+        onChange={(e) => { setWords(e.target.value); if (e.target.value) { setDate(""); setTime(""); } push("", "", e.target.value); }} />
+    </div>
+  );
+}

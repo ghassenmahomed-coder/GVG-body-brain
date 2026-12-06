@@ -49,9 +49,9 @@ async function paged<T>(path: string): Promise<T[]> {
 export const todoist = {
   tasks: () => paged<TodoistTask>("/tasks"),
   projects: () => paged<TodoistProject>("/projects"),
-  add: (t: { content: string; description?: string; due_string?: string; labels?: string[]; project_id?: string }) =>
+  add: (t: { content: string; description?: string; due_string?: string; due_lang?: string; labels?: string[]; project_id?: string }) =>
     call<TodoistTask>("/tasks", { method: "POST", body: JSON.stringify(t) }),
-  update: (id: string, t: { content?: string; description?: string; due_string?: string; labels?: string[] }) =>
+  update: (id: string, t: { content?: string; description?: string; due_string?: string; due_lang?: string; labels?: string[] }) =>
     call<TodoistTask>(`/tasks/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify(t) }),
   close: (id: string) => call<void>(`/tasks/${encodeURIComponent(id)}/close`, { method: "POST" }),
   async attachPhoto(taskId: string, file: Blob, filename: string, note: string) {

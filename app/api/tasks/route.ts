@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { todoist } from "@/lib/todoist";
 import { AREAS, type AreaId } from "@/lib/config";
 import { fail } from "@/lib/http";
+import { dueFields } from "@/lib/due";
 
 // Add a task. The body part becomes a Todoist label, so it lands in the right place next time.
 export async function POST(req: Request) {
@@ -13,7 +14,7 @@ export async function POST(req: Request) {
     const t = await todoist.add({
       content,
       description: String(b.description || "").slice(0, 4000),
-      due_string: b.due ? String(b.due).slice(0, 100) : undefined,
+      ...(b.due && String(b.due).trim() ? dueFields(String(b.due)) : {}),
       labels: [AREAS[area].label],
     });
     return NextResponse.json({ id: t.id });
