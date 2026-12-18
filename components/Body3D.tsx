@@ -29,43 +29,110 @@ const HOTSPOTS: Record<AreaId, [number, number, number][]> = {
   feet: [[-0.1, 0.05, 0.06], [0.1, 0.05, 0.06]],
 };
 
-// Work skin: a Halliburton-red coverall with reflective tape, white hard hat, gloves and boots.
-// Painted by height on the same body (feet at y=0, head top at y=2, facing +z), so no extra model is needed.
+// Work skin: the Halliburton red coverall from his photo (HRC2 lightweight): grey reflective tape over the
+// shoulders, round the upper arms and below the knees, name on the chest, black waist tabs, dark boots.
+// Painted by position on the body (feet at y=0, head top at y=2, facing +z). Head and hands stay glass.
+const WORK_GLSL = `
+  varying vec3 vP; varying vec3 vN; varying vec3 vV;
+  float band(float v, float a, float b, float e){ return smoothstep(a - e, a + e, v) * (1.0 - smoothstep(b - e, b + e, v)); }
+  bool skinPart(vec3 p){ return p.y > 1.655 || (p.y < 0.965 && abs(p.x) > 0.232); }`;
+const WORK_VERT = `varying vec3 vP; varying vec3 vN; varying vec3 vV;
+  void main(){ vec4 wp = modelMatrix * vec4(position,1.0); vP = wp.xyz; vec4 mv = viewMatrix * wp;
+    vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`;
+
+function nameTexture(T: typeof import("three")) {
+  const c = document.createElement("canvas"); c.width = 512; c.height = 80;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#fff"; g.font = "bold 58px Arial, Helvetica, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText("HALLIBURTON", 256, 42, 500);
+  const t = new T.CanvasTexture(c); t.minFilter = T.LinearFilter; return t;
+}
+
 function coverall(T: typeof import("three")) {
   return new T.ShaderMaterial({
-    vertexShader: `varying vec3 vP; varying vec3 vN; varying vec3 vV;
-      void main(){ vec4 wp = modelMatrix * vec4(position,1.0); vP = wp.xyz; vec4 mv = viewMatrix * wp;
-        vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `varying vec3 vP; varying vec3 vN; varying vec3 vV;
-      float band(float y, float a, float b){ return step(a, y) * step(y, b); }
+    uniforms: { uName: { value: nameTexture(T) } },
+    vertexShader: WORK_VERT,
+    fragmentShader: WORK_GLSL + `
+      uniform sampler2D uName;
       void main(){
-        float y = vP.y, ax = abs(vP.x);
-        vec3 red = vec3(0.80, 0.05, 0.07), tape = vec3(0.86, 0.88, 0.90), dark = vec3(0.10, 0.10, 0.12);
-        vec3 c = red; float shine = 0.0;
-        bool hand = y < 0.97 && ax > 0.235;
-        if (y < 0.16) c = dark;                                   // safety boots
-        else if (y > 1.865) { c = vec3(0.95); shine = 0.35; }     // hard hat
-        else if (y > 1.845) c = vec3(0.85);                       // hat brim
-        else if (y > 1.69) c = vP.z < -0.03 ? vec3(0.08, 0.06, 0.05) : vec3(0.55, 0.36, 0.25); // hair, face
-        else if (y > 1.63) c = vec3(0.55, 0.03, 0.05);            // collar
-        else if (hand) c = vec3(0.92, 0.70, 0.12);                // work gloves
-        else {
-          float t = band(y, 0.33, 0.37) + band(y, 0.41, 0.43)     // shin tape
-                  + band(y, 1.37, 1.41)                           // chest and upper-arm tape
-                  + band(y, 1.06, 1.09) * step(0.2, ax);          // forearm tape
-          if (t > 0.0) { c = tape; shine = 0.6; }
-          if (ax < 0.2 && band(y, 0.99, 1.03) > 0.0 && t == 0.0) c = dark;               // belt
-          if (ax < 0.006 && vP.z > 0.0 && y > 1.04 && y < 1.62 && t == 0.0) c = dark;    // zip
-          if (vP.x > 0.055 && vP.x < 0.13 && y > 1.46 && y < 1.5 && vP.z > 0.06) c = vec3(0.96); // chest patch
+        vec3 p = vP; float y = p.y, x = p.x, ax = abs(x);
+        if (skinPart(p)) discard;
+        vec3 red = vec3(0.74, 0.10, 0.09), tape = vec3(0.80, 0.82, 0.84), dark = vec3(0.07, 0.07, 0.08);
+        vec3 c = red; float sh = 0.0;
+        float u = ax - 0.095 - (y - 1.47) * 0.75;
+        float t = band(u, 0.0, 0.034, 0.004) * band(y, 1.44, 1.70, 0.004) * step(ax, 0.25)   // over the shoulders
+                + band(y, 1.165, 1.205, 0.004) * smoothstep(0.16, 0.17, ax)                    // upper arms
+                + band(y, 0.405, 0.445, 0.004);                                                // below the knees
+        t = clamp(t, 0.0, 1.0); c = mix(c, tape, t); sh += t * 0.5;
+        c *= 1.0 - 0.25 * smoothstep(1.612, 1.63, y) * (1.0 - smoothstep(0.07, 0.085, ax));    // collar
+        float front = step(0.0, p.z);
+        c *= 1.0 - 0.18 * band(ax, -1.0, 0.016, 0.002) * band(y, 0.86, 1.60, 0.004) * front;   // placket
+        c = mix(c, dark * 1.5, band(ax, -1.0, 0.0025, 0.001) * band(y, 0.86, 1.60, 0.004) * front); // zip
+        c = mix(c, dark, band(y, 0.985, 1.015, 0.002) * band(ax, 0.10, 0.125, 0.002) * step(0.05, p.z)); // waist tabs
+        vec2 uv = vec2((x - 0.035) / 0.105, (1.505 - y) / 0.032);
+        if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0 && p.z > 0.07) {           // name on the chest
+          c *= 0.85; c = mix(c, vec3(0.95), texture2D(uName, vec2(uv.x, 1.0 - uv.y)).a);
         }
+        c = mix(c, vec3(0.12, 0.12, 0.10), band(y, 1.30, 1.335, 0.002) * step(0.245, x) * band(p.z, -0.02, 0.03, 0.003)); // sleeve badge
+        if (y < 0.15) { c = y < 0.022 ? vec3(0.16, 0.14, 0.12) : dark; sh = 0.25; }            // safety boots
         vec3 n = normalize(vN), v = normalize(vV);
-        float d = max(dot(n, normalize(vec3(0.4, 0.7, 0.6))), 0.0);
-        float f = pow(1.0 - abs(dot(n, v)), 2.0);
-        float spec = pow(max(dot(reflect(-normalize(vec3(0.4, 0.7, 0.6)), n), v), 0.0), 24.0) * shine;
-        vec3 col = c * (0.38 + 0.72 * d) + spec + f * vec3(0.35, 0.45, 1.0) * 0.35;
-        gl_FragColor = vec4(col, 1.0);
+        // Fabric over the hips: smooth the light so the body shape underneath doesn't show through.
+        float gz = (1.0 - smoothstep(0.08, 0.12, ax)) * smoothstep(0.76, 0.80, y) * (1.0 - smoothstep(0.97, 1.03, y)) * step(-0.02, p.z);
+        vec3 ns = normalize(mat3(viewMatrix) * normalize(vec3(x * 3.0, -0.15, 1.0)));
+        n = normalize(mix(n, ns, gz));
+        vec3 L = normalize(vec3(0.35, 0.75, 0.55)), F = normalize(vec3(-0.6, 0.2, 0.4));
+        float d = max(dot(n, L), 0.0), d2 = max(dot(n, F), 0.0);
+        float f = pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), 3.0);
+        float spec = pow(max(dot(reflect(-L, n), v), 0.0), 20.0) * sh;
+        float hemi = 0.5 + 0.5 * n.y;
+        gl_FragColor = vec4(c * (0.28 + 0.18 * hemi + 0.62 * d + 0.18 * d2) + spec * 0.6 + f * 0.18, 1.0);
       }`,
   });
+}
+
+// Glass for the head and hands in work mode, so the coverall reads as clothing on the same glass figure.
+function workGlass(T: typeof import("three"), color: string) {
+  return new T.ShaderMaterial({
+    uniforms: { uColor: { value: new T.Color(color) } },
+    vertexShader: WORK_VERT,
+    fragmentShader: WORK_GLSL + `
+      uniform vec3 uColor;
+      void main(){ if (!skinPart(vP)) discard;
+        float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0);
+        gl_FragColor = vec4(uColor * (0.25 + f * 1.2), 0.06 + f * 0.8); }`,
+    transparent: true, depthWrite: false,
+  });
+}
+
+// The model's right half is mirrored with its faces turned inside out, which makes a solid skin look hollow.
+// For the coverall: turn those faces the right way, weld the seams, tuck the hips in, and recompute normals.
+function suitGeometry(
+  T: typeof import("three"),
+  mergeVertices: (g: THREE.BufferGeometry, tol?: number) => THREE.BufferGeometry,
+  src: THREE.BufferGeometry, box: THREE.Box3, s: number,
+) {
+  let g = src.clone();
+  if (!g.index) g = mergeVertices(g);
+  const pos = g.getAttribute("position") as THREE.BufferAttribute, idx = g.index!;
+  const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2, y0 = box.min.y;
+  for (let i = 0; i < idx.count; i += 3) {
+    const a = idx.getX(i), b = idx.getX(i + 1), c = idx.getX(i + 2);
+    if ((pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3 > cx) { idx.setX(i + 1, c); idx.setX(i + 2, b); }
+  }
+  g.deleteAttribute("normal"); if (g.getAttribute("color")) g.deleteAttribute("color"); if (g.getAttribute("uv")) g.deleteAttribute("uv");
+  g = mergeVertices(g, 1e-5 / s);
+  const P = g.getAttribute("position") as THREE.BufferAttribute;
+  const ss = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  for (let i = 0; i < P.count; i++) {
+    const x = (P.getX(i) - cx) * s, y = (P.getY(i) - y0) * s, z = (P.getZ(i) - cz) * s, ax = Math.abs(x);
+    const lim = 0.105 - (0.97 - y) * 0.4;
+    if (y > 0.7 && y < 1.0 && ax < 0.09 && z > lim) {
+      const w = ss(0.09, 0.06, ax);
+      P.setZ(i, (lim * w + z * (1 - w)) / s + cz);
+    }
+  }
+  g.computeVertexNormals();
+  return g;
 }
 
 async function createEngine(
@@ -76,6 +143,7 @@ async function createEngine(
   const T = await import("three");
   const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
   const { OrbitControls } = await import("three/examples/jsm/controls/OrbitControls.js");
+  const { mergeVertices } = await import("three/examples/jsm/utils/BufferGeometryUtils.js");
 
   const css = (v: string) => getComputedStyle(el).getPropertyValue(v).trim() || "#888";
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -121,13 +189,28 @@ async function createEngine(
         gl_FragColor = vec4(uColor * (0.25 + f * 1.2), (0.06 + f * 0.8) * uOpacity); }`,
     transparent: true, depthWrite: false,
   });
-  skin.material = mode === "work" ? coverall(T) : holo; skin.renderOrder = 2;
+  skin.material = holo; skin.renderOrder = 2;
+  const extra: THREE.Mesh[] = [];
+  if (mode === "work") {
+    const suit = coverall(T);
+    const old = skin.geometry;
+    skin.geometry = suitGeometry(T, mergeVertices, skin.geometry, box, s);
+    old.dispose();
+    skin.material = suit;
+    // Glass head and hands on the same body.
+    const glass = new T.Mesh(skin.geometry, workGlass(T, css("--accent")));
+    glass.renderOrder = 3; glass.userData.work = true; skin.add(glass);
+    // A little fabric over the hips, like a real coverall, painted with the same suit.
+    const seat = new T.Mesh(new T.SphereGeometry(1, 32, 20), suit);
+    seat.scale.set(0.095, 0.12, 0.12); seat.position.set(0, 0.88, -0.04);
+    scene.add(seat); extra.push(seat);
+  }
 
   const muscleMeshes: THREE.Mesh[] = [];
   const mats = new Map<string, THREE.MeshStandardMaterial>();
   root.traverse((o) => {
     const m = o as THREE.Mesh;
-    if (!m.isMesh || m === skin) return;
+    if (!m.isMesh || m === skin || m.userData.work) return;
     const mat = new T.MeshStandardMaterial({ color: css("--faded"), roughness: 0.5, metalness: 0.05, transparent: true, opacity: mode === "gym" ? 1 : 0 });
     m.material = mat; m.visible = mode === "gym";
     mats.set(m.name, mat);
@@ -230,6 +313,7 @@ async function createEngine(
       renderer.domElement.removeEventListener("pointerdown", onDown);
       renderer.domElement.removeEventListener("pointerup", onUp);
       root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
+      extra.forEach((m) => m.geometry.dispose());
       renderer.dispose(); renderer.domElement.remove();
     },
   };

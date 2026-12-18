@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { NOTION } from "@/lib/config";
 import { MON } from "@/lib/dates";
-import { bossFight, playerLevel, rankName, short, trainingXp, trainingsFor, xpLines, XP_PER_LOG, type Competency, type WorkDTO } from "@/lib/work";
+import { bossFight, levelPlans, nextPlan, playerLevel, rankName, short, trainingXp, trainingsFor, xpLines, XP_PER_LOG, type Competency, type LevelPlan, type WorkDTO } from "@/lib/work";
 import { WorkBody3D } from "./Body3D";
 import { Sheet, SkinPager, useSwipe, type Skin, type ToastMsg } from "./ui";
 import { sound } from "@/lib/sound";
@@ -22,6 +22,39 @@ function Pips({ c }: { c: Competency }) {
         <i key={l} className={(l <= c.current ? "on" : "") + (l === c.target && l > c.current ? " target" : "")} />
       ))}
     </span>
+  );
+}
+
+// One level of a competency: every item, ticked or open, so you can see what is left before you book the check-in.
+function LevelBlock({ p, open: startOpen }: { p: LevelPlan; open: boolean }) {
+  const [open, setOpen] = useState(startOpen);
+  const state = p.reached ? "Signed off" : p.ready ? "Ready for check-in" : p.done ? "In progress" : "Not started";
+  const groups = [...new Set(p.items.map((i) => i.group))];
+  return (
+    <div className={"lvl" + (p.reached ? " reached" : p.ready ? " ready" : "")}>
+      <button className="lvl-h" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <b>Level {p.level}</b>
+        <span className="note">{p.done} of {p.total} done</span>
+        <span className="lvl-state">{state}</span>
+      </button>
+      <div className="qbar"><i style={{ width: `${p.total ? Math.round((p.done / p.total) * 100) : 0}%` }} /></div>
+      {open && (
+        <div className="lvl-items">
+          {p.ready && !p.reached && <p className="lvl-tip">Everything for level {p.level} is done. You can book the check-in for this level.</p>}
+          {groups.map((g) => (
+            <div key={g}>
+              {groups.length > 1 && <div className="lvl-g">{g}</div>}
+              {p.items.filter((i) => i.group === g).map((i, k) => (
+                <div key={k} className={"chkrow" + (i.checked ? " done" : "")}>
+                  <span className="chk">{i.checked ? "✓" : ""}</span>
+                  <span className="t">{i.text}{i.training && <span className="tag">{i.viaTraining ? "done in Trainings" : "training · " + i.training.status.toLowerCase()}</span>}</span>
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -86,8 +119,20 @@ export default function WorkView({ data, loading, toast, onSkin }: Props) {
               <button key={c.id} className={"quest cq" + (c.current >= c.target && c.target > 0 ? " done" : "")} onClick={() => setOpen(c)}>
                 <div className="qt">{short(c.title)}</div>
                 <div className="cq-lv"><Pips c={c} /><span className="note mono">L{c.current}/{c.max}</span></div>
-                <div className="qbar"><i style={{ width: `${c.progress}%` }} /></div>
-                <div className="note">{c.progress}% to L{Math.min(c.max, c.current + 1)}{c.nextStep ? ` · ${c.nextStep}` : ""}</div>
+                {(() => {
+                  const p = nextPlan(c, trainings);
+                  if (!p) return (<>
+                    <div className="qbar"><i style={{ width: `${c.progress}%` }} /></div>
+                    <div className="note">{c.progress}% to L{Math.min(c.max, c.current + 1)}{c.nextStep ? ` · ${c.nextStep}` : ""}</div>
+                  </>);
+                  const left = p.items.filter((i) => !i.checked);
+                  return (<>
+                    <div className="qbar"><i style={{ width: `${Math.round((p.done / p.total) * 100)}%` }} /></div>
+                    {p.ready
+                      ? <div className="note ok-t">Level {p.level}: all {p.total} done. Ready to book the check-in.</div>
+                      : <div className="note">Level {p.level}: {p.done} of {p.total} done. Still to do: {left.slice(0, 2).map((i) => i.text).join(" · ")}{left.length > 2 ? ` and ${left.length - 2} more` : ""}</div>}
+                  </>);
+                })()}
               </button>
             ))}
             {!loading && !comps.length && <div className="empty">No competencies yet. Add them in Work – Halliburton in Notion.</div>}
@@ -153,8 +198,15 @@ export default function WorkView({ data, loading, toast, onSkin }: Props) {
       {open && (
         <Sheet title={short(open.title)} eyebrow={`Level ${open.current} of ${open.max} · target L${open.target}`} onClose={() => setOpen(null)}>
           <div className="form">
-            <div className="cq-lv"><Pips c={open} /><span className="note">{open.progress}% to the next level</span></div>
+            <div className="cq-lv"><Pips c={open} /><span className="note">Signed off up to level {open.current}</span></div>
             {open.nextStep && <p style={{ margin: 0 }}><b>Next step:</b> {open.nextStep}</p>}
+            {levelPlans(open, trainings).length > 0 && (
+              <div className="lvls">
+                <div className="note">What each level needs before you book its check-in. Tick items off in this competency's Notion page and the app follows.</div>
+                {levelPlans(open, trainings).map((p) => <LevelBlock key={p.level} p={p} open={p.level === (nextPlan(open, trainings)?.level ?? -1)} />)}
+              </div>
+            )}
+            <div className="sec-h" style={{ margin: "4px 0 0" }}><h2 style={{ fontSize: ".95rem" }}>Linked trainings</h2></div>
             <div className="list">
               {trainingsFor(open, trainings).map((t) => (
                 <a key={t.id} className={"row" + (t.status === "Done" ? " done" : "")} href={NOTION_URL(t.id)} target="_blank" rel="noopener noreferrer">

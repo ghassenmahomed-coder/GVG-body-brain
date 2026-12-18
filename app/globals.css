@@ -320,3 +320,22 @@ footer button{background:none;border:0;color:var(--muted);text-decoration:underl
 .req.done .chk{background:var(--ok);border-color:var(--ok);color:#03200f}
 a.row{color:inherit;text-decoration:none}
 .when.xp{color:var(--warn)} .when.xp.got{color:var(--ok)}
+
+/* Level checklists in a competency sheet */
+.lvls{display:grid;gap:10px}
+.lvl{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;gap:8px;background:var(--surface)}
+.lvl.ready{border-color:var(--ok)}
+.lvl.reached{opacity:.7}
+.lvl-h{display:flex;align-items:center;gap:10px;background:none;border:0;color:inherit;font:inherit;padding:0;text-align:left;cursor:pointer}
+.lvl-h .note{flex:1}
+.lvl-state{font-size:.75rem;padding:2px 8px;border-radius:999px;background:var(--surface2);white-space:nowrap}
+.lvl.ready .lvl-state{background:var(--ok);color:#03200f}
+.lvl-items{display:grid;gap:6px}
+.lvl-g{font-size:.78rem;color:var(--muted);margin:6px 0 2px;font-weight:600}
+.lvl-tip{margin:0;font-size:.85rem;color:var(--ok)}
+.chkrow{display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;align-items:start;font-size:.86rem;line-height:1.35}
+.chkrow .chk{width:18px;height:18px;border-radius:5px;border:2px solid var(--line);display:grid;place-items:center;font-size:.7rem;font-weight:700;margin-top:1px}
+.chkrow.done .chk{background:var(--ok);border-color:var(--ok);color:#03200f}
+.chkrow.done .t{color:var(--muted);text-decoration:line-through}
+.chkrow .tag{margin-left:6px;font-size:.7rem;padding:1px 6px;border-radius:999px;background:var(--surface2);color:var(--muted);text-decoration:none;display:inline-block}
+.ok-t{color:var(--ok)}

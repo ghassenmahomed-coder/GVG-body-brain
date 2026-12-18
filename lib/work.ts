@@ -2,7 +2,9 @@
 // going offshore on GranMorgu is the boss fight. Pure functions, used on the server and in the browser.
 
 export type Training = { id: string; url: string; title: string; status: "To do" | "In progress" | "Done"; doneOn: string | null; due: string | null; expires: string | null; competencies: string[] };
-export type Competency = { id: string; url: string; title: string; current: number; target: number; max: number; progress: number; nextStep: string; category: string; lastAssessed: string | null };
+export type CheckItem = { text: string; checked: boolean };
+export type CheckGroup = { level: number; title: string; items: CheckItem[] };
+export type Competency = { id: string; url: string; title: string; current: number; target: number; max: number; progress: number; nextStep: string; category: string; lastAssessed: string | null; checklist: CheckGroup[] };
 export type LogEntry = { id: string; url: string; title: string; date: string | null; signOff: boolean; competencies: string[] };
 export type WorkDTO = { competencies: Competency[]; trainings: Training[]; log: LogEntry[]; fetchedAt: string };
 
@@ -60,4 +62,34 @@ export function bossFight(d: WorkDTO): { reqs: BossReq[]; done: number; unlocked
   ];
   const done = reqs.filter((r) => r.done).length;
   return { reqs, done, unlocked: done === reqs.length };
+}
+
+// Level checklists, read from the to-do lists under each "L1 ...", "L1.2 ...", "L2" heading in a competency's Notion page.
+// An item also counts as done when a linked training with the same name is Done in Trainings.
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+export type LevelItem = CheckItem & { group: string; training: Training | null; viaTraining: boolean };
+export type LevelPlan = { level: number; items: LevelItem[]; done: number; total: number; ready: boolean; reached: boolean };
+
+export function levelPlans(c: Competency, trainings: Training[]): LevelPlan[] {
+  const linked = trainingsFor(c, trainings);
+  const byLevel = new Map<number, LevelItem[]>();
+  for (const g of c.checklist) {
+    for (const it of g.items) {
+      const n = norm(it.text);
+      const t = linked.find((t) => { const tn = norm(t.title); return tn.length > 4 && (n.includes(tn) || tn.includes(n)); }) ?? null;
+      const viaTraining = !it.checked && t?.status === "Done";
+      const arr = byLevel.get(g.level) ?? [];
+      arr.push({ ...it, checked: it.checked || viaTraining, group: g.title, training: t, viaTraining });
+      byLevel.set(g.level, arr);
+    }
+  }
+  return [...byLevel.entries()].sort((a, b) => a[0] - b[0]).map(([level, items]) => {
+    const done = items.filter((i) => i.checked).length;
+    return { level, items, done, total: items.length, ready: items.length > 0 && done === items.length, reached: c.current >= level };
+  });
+}
+
+// The level you are working toward now: the first one you haven't been signed off on.
+export function nextPlan(c: Competency, trainings: Training[]) {
+  return levelPlans(c, trainings).find((p) => !p.reached) ?? null;
 }

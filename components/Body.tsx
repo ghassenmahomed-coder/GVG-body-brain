@@ -27,12 +27,12 @@ export function WorkBody() {
   return (
     <svg viewBox="0 0 200 445" role="img" aria-label="Figure in a Halliburton coverall">
       <g className="coverall"><Silhouette /></g>
-      <ellipse cx={100} cy={42} rx={26} ry={31} fill="#8c5c40" />
-      <path d="M72,34 Q72,8 100,8 Q128,8 128,34 L134,36 L66,36 Z" fill="#f2f2f2" />
-      <circle cx={33} cy={258} r={10} fill="#e8b31f" /><circle cx={167} cy={258} r={10} fill="#e8b31f" />
+      <g fill="var(--accent)" opacity={0.35}>
+        <ellipse cx={100} cy={42} rx={26} ry={31} /><circle cx={33} cy={258} r={10} /><circle cx={167} cy={258} r={10} />
+      </g>
       <ellipse cx={78} cy={426} rx={13} ry={7} fill="#17171c" /><ellipse cx={122} cy={426} rx={13} ry={7} fill="#17171c" />
       <g fill="#dfe2e6">
-        <rect x={56} y={128} width={88} height={6} rx={2} />
+        <path d="M70,92 L64,96 L92,150 L98,146 Z M130,92 L136,96 L108,150 L102,146 Z" />
         <rect x={69} y={360} width={26} height={5} /><rect x={105} y={360} width={26} height={5} />
         <rect x={34} y={200} width={18} height={5} /><rect x={148} y={200} width={18} height={5} />
       </g>

@@ -2,7 +2,7 @@
 import "server-only";
 import { Client } from "@notionhq/client";
 import { NOTION } from "./config";
-import { levelNum } from "./work";
+import { levelNum, type CheckGroup } from "./work";
 
 let client: Client | null = null;
 function notion() {
@@ -431,13 +431,40 @@ export async function checkTodo(blockId: string) {
 const rel = (p: any): string[] => (p?.relation ?? []).map((r: any) => r.id);
 const status = (p: any): string => p?.status?.name ?? p?.select?.name ?? "";
 
+// Level checklists in a competency page: headings that start with L<n> (or L<n>.<m>) group the to-do items under them.
+async function checklist(pageId: string): Promise<CheckGroup[]> {
+  const blocks: any[] = [];
+  let cursor: string | undefined;
+  do {
+    const res: any = await notion().blocks.children.list({ block_id: pageId, page_size: 100, start_cursor: cursor });
+    blocks.push(...res.results);
+    cursor = res.has_more ? res.next_cursor : undefined;
+  } while (cursor);
+  const plain = (rt: any[]) => (rt ?? []).map((t: any) => t.plain_text).join("").trim();
+  const groups: CheckGroup[] = [];
+  let cur: CheckGroup | null = null;
+  for (const b of blocks) {
+    if (/^heading_[123]$/.test(b.type)) {
+      const title = plain(b[b.type].rich_text);
+      const m = /^L(\d)/i.exec(title);
+      cur = m ? { level: Number(m[1]), title, items: [] } : null;
+      if (cur) groups.push(cur);
+    } else if (b.type === "to_do" && cur) {
+      const text = plain(b.to_do.rich_text);
+      if (text) cur.items.push({ text, checked: !!b.to_do.checked });
+    }
+  }
+  return groups.filter((g) => g.items.length);
+}
+
 export async function listWork() {
   const [comp, train, log] = await Promise.all([
     queryAll(NOTION.workCompetencies),
     queryAll(NOTION.workTrainings),
     queryAll(NOTION.workLog, { sorts: [{ property: "Datum", direction: "descending" }] }),
   ]);
-  const competencies = comp.map((r) => ({
+  const lists = await Promise.all(comp.map((r) => checklist(r.id).catch(() => [] as CheckGroup[])));
+  const competencies = comp.map((r, i) => ({
     id: r.id,
     url: r.url,
     title: text(r.properties.Competency),
@@ -448,6 +475,7 @@ export async function listWork() {
     nextStep: text(r.properties["Next step"]),
     category: sel(r.properties.Category),
     lastAssessed: date(r.properties["Last assessed"]),
+    checklist: lists[i],
   }));
   const trainings = train.map((r) => {
     const s = status(r.properties.Status);
