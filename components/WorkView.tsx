@@ -31,7 +31,7 @@ function LevelBlock({ p, open: startOpen }: { p: LevelPlan; open: boolean }) {
   const state = p.reached ? "Signed off" : p.ready ? "Ready for check-in" : p.done ? "In progress" : "Not started";
   const groups = [...new Set(p.items.map((i) => i.group))];
   return (
-    <div className={"lvl" + (p.reached ? " reached" : p.ready ? " ready" : "")}>
+    <div className={"lvb" + (p.reached ? " reached" : p.ready ? " ready" : "")}>
       <button className="lvl-h" onClick={() => setOpen(!open)} aria-expanded={open}>
         <b>Level {p.level}</b>
         <span className="note">{p.done} of {p.total} done</span>

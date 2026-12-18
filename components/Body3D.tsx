@@ -18,6 +18,7 @@ type Engine = {
 };
 
 const MODEL = "/models/body.glb";
+const SUIT = "/models/suit.bin";
 // Hotspots in model space after normalising: feet at y=0, head top at y=2, facing +z.
 const HOTSPOTS: Record<AreaId, [number, number, number][]> = {
   brain: [[0, 1.93, 0.02]],
@@ -66,8 +67,8 @@ function coverall(T: typeof import("three")) {
         t = clamp(t, 0.0, 1.0); c = mix(c, tape, t); sh += t * 0.5;
         c *= 1.0 - 0.25 * smoothstep(1.612, 1.63, y) * (1.0 - smoothstep(0.07, 0.085, ax));    // collar
         float front = step(0.0, p.z);
-        c *= 1.0 - 0.18 * band(ax, -1.0, 0.016, 0.002) * band(y, 0.86, 1.60, 0.004) * front;   // placket
-        c = mix(c, dark * 1.5, band(ax, -1.0, 0.0025, 0.001) * band(y, 0.86, 1.60, 0.004) * front); // zip
+        c *= 1.0 - 0.18 * band(ax, -1.0, 0.016, 0.002) * band(y, 0.90, 1.60, 0.004) * front;   // placket
+        c *= 1.0 - 0.45 * band(ax, -1.0, 0.0025, 0.001) * band(y, 0.90, 1.60, 0.004) * front; // zip
         c = mix(c, dark, band(y, 0.985, 1.015, 0.002) * band(ax, 0.10, 0.125, 0.002) * step(0.05, p.z)); // waist tabs
         vec2 uv = vec2((x - 0.035) / 0.105, (1.505 - y) / 0.032);
         if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0 && p.z > 0.07) {           // name on the chest
@@ -76,6 +77,7 @@ function coverall(T: typeof import("three")) {
         c = mix(c, vec3(0.12, 0.12, 0.10), band(y, 1.30, 1.335, 0.002) * step(0.245, x) * band(p.z, -0.02, 0.03, 0.003)); // sleeve badge
         if (y < 0.15) { c = y < 0.022 ? vec3(0.16, 0.14, 0.12) : dark; sh = 0.25; }            // safety boots
         vec3 n = normalize(vN), v = normalize(vV);
+        if (!gl_FrontFacing) { n = -n; c *= 0.6; }   // inside of the suit, seen through a seam
         // Fabric over the hips: smooth the light so the body shape underneath doesn't show through.
         float gz = (1.0 - smoothstep(0.08, 0.12, ax)) * smoothstep(0.76, 0.80, y) * (1.0 - smoothstep(0.97, 1.03, y)) * step(-0.02, p.z);
         vec3 ns = normalize(mat3(viewMatrix) * normalize(vec3(x * 3.0, -0.15, 1.0)));
@@ -87,6 +89,7 @@ function coverall(T: typeof import("three")) {
         float hemi = 0.5 + 0.5 * n.y;
         gl_FragColor = vec4(c * (0.28 + 0.18 * hemi + 0.62 * d + 0.18 * d2) + spec * 0.6 + f * 0.18, 1.0);
       }`,
+    side: T.DoubleSide,
   });
 }
 
@@ -104,34 +107,20 @@ function workGlass(T: typeof import("three"), color: string) {
   });
 }
 
-// The model's right half is mirrored with its faces turned inside out, which makes a solid skin look hollow.
-// For the coverall: turn those faces the right way, weld the seams, tuck the hips in, and recompute normals.
-function suitGeometry(
-  T: typeof import("three"),
-  mergeVertices: (g: THREE.BufferGeometry, tol?: number) => THREE.BufferGeometry,
-  src: THREE.BufferGeometry, box: THREE.Box3, s: number,
-) {
-  let g = src.clone();
-  if (!g.index) g = mergeVertices(g);
-  const pos = g.getAttribute("position") as THREE.BufferAttribute, idx = g.index!;
-  const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2, y0 = box.min.y;
-  for (let i = 0; i < idx.count; i += 3) {
-    const a = idx.getX(i), b = idx.getX(i + 1), c = idx.getX(i + 2);
-    if ((pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3 > cx) { idx.setX(i + 1, c); idx.setX(i + 2, b); }
-  }
-  g.deleteAttribute("normal"); if (g.getAttribute("color")) g.deleteAttribute("color"); if (g.getAttribute("uv")) g.deleteAttribute("uv");
-  g = mergeVertices(g, 1e-5 / s);
-  const P = g.getAttribute("position") as THREE.BufferAttribute;
-  const ss = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
-  for (let i = 0; i < P.count; i++) {
-    const x = (P.getX(i) - cx) * s, y = (P.getY(i) - y0) * s, z = (P.getZ(i) - cz) * s, ax = Math.abs(x);
-    const lim = 0.105 - (0.97 - y) * 0.4;
-    if (y > 0.7 && y < 1.0 && ax < 0.09 && z > lim) {
-      const w = ss(0.09, 0.06, ax);
-      P.setZ(i, (lim * w + z * (1 - w)) / s + cz);
-    }
-  }
-  g.computeVertexNormals();
+// The work suit is a ready-made shape (public/models/suit.bin), made once from the body model: the model's
+// inside-out right half turned the right way, seams joined, muscle detail smoothed away so it reads as fabric,
+// toes turned into boots. Stored in scene units (feet at y=0, head top at y=2, facing +z).
+async function loadSuit(T: typeof import("three")) {
+  const buf = await (await fetch(SUIT)).arrayBuffer();
+  const [nv, ni] = new Uint32Array(buf, 0, 2);
+  let o = 8;
+  const pos = new Float32Array(buf, o, nv * 3); o += nv * 12;
+  const nrm = new Int8Array(buf, o, nv * 3); o += nv * 3; o += (4 - (o % 4)) % 4;
+  const idx = new Uint16Array(buf, o, ni);
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.BufferAttribute(pos, 3));
+  g.setAttribute("normal", new T.BufferAttribute(nrm, 3, true));
+  g.setIndex(new T.BufferAttribute(idx, 1));
   return g;
 }
 
@@ -143,7 +132,6 @@ async function createEngine(
   const T = await import("three");
   const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
   const { OrbitControls } = await import("three/examples/jsm/controls/OrbitControls.js");
-  const { mergeVertices } = await import("three/examples/jsm/utils/BufferGeometryUtils.js");
 
   const css = (v: string) => getComputedStyle(el).getPropertyValue(v).trim() || "#888";
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -192,18 +180,12 @@ async function createEngine(
   skin.material = holo; skin.renderOrder = 2;
   const extra: THREE.Mesh[] = [];
   if (mode === "work") {
-    const suit = coverall(T);
-    const old = skin.geometry;
-    skin.geometry = suitGeometry(T, mergeVertices, skin.geometry, box, s);
-    old.dispose();
-    skin.material = suit;
-    // Glass head and hands on the same body.
-    const glass = new T.Mesh(skin.geometry, workGlass(T, css("--accent")));
-    glass.renderOrder = 3; glass.userData.work = true; skin.add(glass);
-    // A little fabric over the hips, like a real coverall, painted with the same suit.
-    const seat = new T.Mesh(new T.SphereGeometry(1, 32, 20), suit);
-    seat.scale.set(0.095, 0.12, 0.12); seat.position.set(0, 0.88, -0.04);
-    scene.add(seat); extra.push(seat);
+    const g = await loadSuit(T);
+    skin.visible = false;
+    const suit = new T.Mesh(g, coverall(T));
+    const glass = new T.Mesh(g, workGlass(T, css("--accent")));
+    glass.renderOrder = 3;
+    scene.add(suit, glass); extra.push(suit, glass);
   }
 
   const muscleMeshes: THREE.Mesh[] = [];
@@ -313,7 +295,7 @@ async function createEngine(
       renderer.domElement.removeEventListener("pointerdown", onDown);
       renderer.domElement.removeEventListener("pointerup", onUp);
       root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
-      extra.forEach((m) => m.geometry.dispose());
+      extra.forEach((m) => { m.geometry.dispose(); (m.material as THREE.Material).dispose(); });
       renderer.dispose(); renderer.domElement.remove();
     },
   };

@@ -323,13 +323,13 @@ a.row{color:inherit;text-decoration:none}
 
 /* Level checklists in a competency sheet */
 .lvls{display:grid;gap:10px}
-.lvl{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;gap:8px;background:var(--surface)}
-.lvl.ready{border-color:var(--ok)}
-.lvl.reached{opacity:.7}
+.lvb{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;gap:8px;background:var(--surface)}
+.lvb.ready{border-color:var(--ok)}
+.lvb.reached{opacity:.7}
 .lvl-h{display:flex;align-items:center;gap:10px;background:none;border:0;color:inherit;font:inherit;padding:0;text-align:left;cursor:pointer}
 .lvl-h .note{flex:1}
 .lvl-state{font-size:.75rem;padding:2px 8px;border-radius:999px;background:var(--surface2);white-space:nowrap}
-.lvl.ready .lvl-state{background:var(--ok);color:#03200f}
+.lvb.ready .lvl-state{background:var(--ok);color:#03200f}
 .lvl-items{display:grid;gap:6px}
 .lvl-g{font-size:.78rem;color:var(--muted);margin:6px 0 2px;font-weight:600}
 .lvl-tip{margin:0;font-size:.85rem;color:var(--ok)}
