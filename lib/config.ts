@@ -31,6 +31,11 @@ export const NOTION = {
   checkins: "42487417-e3fa-813a-be48-000b9e2ee65d",
   expiryDates: "41b87417-e3fa-8189-bce3-000b645fbcd6",
   people: "42687417-e3fa-8101-9f96-000bea48b554",
+  // Work – Halliburton page (under 01 Admin) and its three inline databases. Read-only in the app.
+  workPage: "41b87417e3fa81068d01f8d85774b645",
+  workTrainings: "43987417-e3fa-81c2-b088-000bed7386ff",
+  workCompetencies: "43987417-e3fa-8169-9175-000b0ec5cdd9",
+  workLog: "43a87417-e3fa-810b-8caa-000b0a0f43fe",
   // Where the per-body-part Add buttons write.
   ideasPage: "41b87417e3fa819aa673ebbd2296883f",
   referencePage: "41b87417e3fa816ba5f5dccf9a856c8d",

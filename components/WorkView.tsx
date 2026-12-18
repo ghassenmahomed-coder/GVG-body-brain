@@ -1,0 +1,173 @@
+"use client";
+// Halliburton work mode: the figure in a coverall, competencies as quests, trainings and shift logs as XP,
+// and GranMorgu offshore as the boss fight. Read-only: everything comes from Work – Halliburton in Notion.
+import { useEffect, useMemo, useState } from "react";
+import { NOTION } from "@/lib/config";
+import { MON } from "@/lib/dates";
+import { bossFight, playerLevel, rankName, short, trainingXp, trainingsFor, xpLines, XP_PER_LOG, type Competency, type WorkDTO } from "@/lib/work";
+import { WorkBody3D } from "./Body3D";
+import { Sheet, SkinPager, useSwipe, type Skin, type ToastMsg } from "./ui";
+import { sound } from "@/lib/sound";
+
+type Props = { data: WorkDTO | null; loading: boolean; toast: (t: ToastMsg) => void; onSkin: (s: Skin) => void };
+
+const NOTION_URL = (id: string) => "https://www.notion.so/" + id.replace(/-/g, "");
+const day = (iso: string | null) => { if (!iso) return ""; const [y, m, d] = iso.slice(0, 10).split("-").map(Number); return `${d} ${MON[m - 1]}${y !== new Date().getFullYear() ? " " + y : ""}`; };
+const LEVEL_KEY = "gvg-work-level";
+
+function Pips({ c }: { c: Competency }) {
+  return (
+    <span className="pips" aria-label={`Level ${c.current} of ${c.max}, target level ${c.target}`}>
+      {Array.from({ length: c.max }, (_, i) => i + 1).map((l) => (
+        <i key={l} className={(l <= c.current ? "on" : "") + (l === c.target && l > c.current ? " target" : "")} />
+      ))}
+    </span>
+  );
+}
+
+export default function WorkView({ data, loading, toast, onSkin }: Props) {
+  const [open, setOpen] = useState<Competency | null>(null);
+  const [allXp, setAllXp] = useState(false);
+  const lines = useMemo(() => (data ? xpLines(data) : []), [data]);
+  const xp = lines.reduce((s, l) => s + l.xp, 0);
+  const lv = playerLevel(xp);
+  const boss = data ? bossFight(data) : null;
+  const swipe = useSwipe(
+    () => (boss?.unlocked ? onSkin("offshore") : toast({ text: "Offshore gear unlocks after the GranMorgu boss fight" })),
+    () => onSkin("body"),
+  );
+
+  // Level up: cheer once when the level is higher than the last time you opened Work.
+  useEffect(() => {
+    if (!data) return;
+    try {
+      const last = Number(localStorage.getItem(LEVEL_KEY) || 0);
+      if (last && lv.level > last) { sound.record(); toast({ text: `Level up! You're now level ${lv.level}, ${rankName(lv.level)}`, kind: "pb" }); }
+      localStorage.setItem(LEVEL_KEY, String(lv.level));
+    } catch {}
+  }, [data, lv.level]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const trainings = data?.trainings ?? [];
+  const todo = trainings.filter((t) => t.status !== "Done").sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999") || trainingXp(b) - trainingXp(a));
+  const done = trainings.filter((t) => t.status === "Done").sort((a, b) => (b.doneOn ?? "").localeCompare(a.doneOn ?? ""));
+  const comps = data?.competencies ?? [];
+  const atTarget = comps.filter((c) => c.current >= c.target && c.target > 0).length;
+
+  return (
+    <section className="grid">
+      <div className="figure" {...swipe}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: 8 }}>
+          <span className="note">Operator Assistant II · Baroid</span>
+          <span className="note mono">{loading && !data ? "…" : `${xp} XP`}</span>
+        </div>
+        <WorkBody3D level={lv.level} label={rankName(lv.level)} />
+        <SkinPager current="work" onGo={onSkin} offshoreUnlocked={!!boss?.unlocked} />
+        <div className="player">
+          <div className="player-h">
+            <div><div className="eyebrow">Rank</div><div className="rank">{rankName(lv.level)}</div></div>
+            <div className="plv mono">Lv {lv.level}</div>
+          </div>
+          <div className="xpbar" role="progressbar" aria-valuemin={lv.from} aria-valuemax={lv.to} aria-valuenow={xp} aria-label="XP to next level"><i style={{ width: `${Math.max(3, lv.pct)}%` }} /></div>
+          <div className="note">{data ? `${lv.to - xp} XP to level ${lv.level + 1}` : "Loading your XP…"}</div>
+        </div>
+      </div>
+
+      <div className="panel">
+        <div className="stats">
+          <div className="stat"><div className="v">{xp}</div><div className="k">XP earned</div></div>
+          <div className="stat"><div className="v">{done.length}/{trainings.length}</div><div className="k">trainings done</div></div>
+          <div className="stat"><div className="v">{atTarget}/{comps.length}</div><div className="k">competencies at target</div></div>
+        </div>
+
+        <div className="sec">
+          <div className="sec-h"><h2>Competencies</h2><span className="note">Your quests · sign-offs raise the level</span></div>
+          <div className="quests">
+            {comps.map((c) => (
+              <button key={c.id} className={"quest cq" + (c.current >= c.target && c.target > 0 ? " done" : "")} onClick={() => setOpen(c)}>
+                <div className="qt">{short(c.title)}</div>
+                <div className="cq-lv"><Pips c={c} /><span className="note mono">L{c.current}/{c.max}</span></div>
+                <div className="qbar"><i style={{ width: `${c.progress}%` }} /></div>
+                <div className="note">{c.progress}% to L{Math.min(c.max, c.current + 1)}{c.nextStep ? ` · ${c.nextStep}` : ""}</div>
+              </button>
+            ))}
+            {!loading && !comps.length && <div className="empty">No competencies yet. Add them in Work – Halliburton in Notion.</div>}
+          </div>
+        </div>
+
+        {boss && (
+          <div className="sec">
+            <div className="sec-h"><h2>Boss fight: GranMorgu offshore</h2><span className="note">{boss.done} of {boss.reqs.length} ready</span></div>
+            <div className={"boss" + (boss.unlocked ? " won" : "")}>
+              <div className="qbar"><i style={{ width: `${(boss.done / boss.reqs.length) * 100}%` }} /></div>
+              {boss.reqs.map((r) => (
+                <div key={r.label} className={"req" + (r.done ? " done" : "")}>
+                  <span className="chk" aria-hidden>{r.done ? "✓" : ""}</span>
+                  <div><div className="t">{r.label}</div><div className="note">{r.detail}</div></div>
+                </div>
+              ))}
+              <p className="note" style={{ margin: 0 }}>{boss.unlocked ? "Unlocked: your offshore gear skin is ready." : "Clear all three to unlock the offshore gear skin."}</p>
+            </div>
+          </div>
+        )}
+
+        <div className="sec">
+          <div className="sec-h"><h2>Trainings</h2><span className="note">Each one is XP</span></div>
+          <div className="list">
+            {todo.length > 0 && <div className="group-h">To do<span className="note">{todo.length}</span></div>}
+            {todo.map((t) => (
+              <a key={t.id} className="row" href={NOTION_URL(t.id)} target="_blank" rel="noopener noreferrer">
+                <span className="bar" />
+                <div><div className="t">{t.title}</div><div className="d">{t.status === "In progress" ? "In progress" : t.due ? `Due ${day(t.due)}` : "No date yet"}</div></div>
+                <span className="when xp">+{trainingXp(t)} XP</span>
+              </a>
+            ))}
+            {done.length > 0 && <div className="group-h">Done<span className="note">{done.length}</span></div>}
+            {done.map((t) => (
+              <a key={t.id} className="row done" href={NOTION_URL(t.id)} target="_blank" rel="noopener noreferrer">
+                <span className="bar" />
+                <div><div className="t">{t.title}</div><div className="d">Done {day(t.doneOn)}{t.expires ? ` · expires ${day(t.expires)}` : ""}</div></div>
+                <span className="when xp got">+{trainingXp(t)}</span>
+              </a>
+            ))}
+            {!loading && !trainings.length && <div className="empty">No trainings yet.</div>}
+          </div>
+        </div>
+
+        <div className="sec">
+          <div className="sec-h"><h2>XP log</h2><span className="note">{data?.log.length ? `${data.log.length} shifts logged` : `Log a shift in Werklog: +${XP_PER_LOG} XP`}</span></div>
+          <div className="list">
+            {(allXp ? lines : lines.slice(0, 5)).map((l, i) => (
+              <div key={i} className="row"><span className="bar" /><div><div className="t">{l.label}</div><div className="d">{day(l.date)}</div></div><span className="when xp got">+{l.xp}</span></div>
+            ))}
+            {lines.length > 5 && <button className="more" onClick={() => setAllXp(!allXp)}>{allXp ? "Show less" : `Show all ${lines.length}`}</button>}
+            {!loading && !lines.length && <div className="empty">No XP yet. Finish a training to earn your first.</div>}
+          </div>
+        </div>
+
+        <div className="actions">
+          <a className="btn" href={NOTION_URL(NOTION.workPage)} target="_blank" rel="noopener noreferrer">Open Work – Halliburton in Notion</a>
+        </div>
+        <p className="note" style={{ margin: 0 }}>The app only reads. Change levels, trainings and shift logs in Notion, and Work follows.</p>
+      </div>
+
+      {open && (
+        <Sheet title={short(open.title)} eyebrow={`Level ${open.current} of ${open.max} · target L${open.target}`} onClose={() => setOpen(null)}>
+          <div className="form">
+            <div className="cq-lv"><Pips c={open} /><span className="note">{open.progress}% to the next level</span></div>
+            {open.nextStep && <p style={{ margin: 0 }}><b>Next step:</b> {open.nextStep}</p>}
+            <div className="list">
+              {trainingsFor(open, trainings).map((t) => (
+                <a key={t.id} className={"row" + (t.status === "Done" ? " done" : "")} href={NOTION_URL(t.id)} target="_blank" rel="noopener noreferrer">
+                  <span className="bar" /><div><div className="t">{t.title}</div><div className="d">{t.status}</div></div><span className="when xp">+{trainingXp(t)}</span>
+                </a>
+              ))}
+              {!trainingsFor(open, trainings).length && <div className="empty">No trainings linked to this one yet.</div>}
+            </div>
+            {open.lastAssessed && <p className="note" style={{ margin: 0 }}>Last checked {day(open.lastAssessed)}. Level {open.current + 1} is worth 500 XP.</p>}
+            <a className="btn primary" href={NOTION_URL(open.id)} target="_blank" rel="noopener noreferrer">Open in Notion</a>
+          </div>
+        </Sheet>
+      )}
+    </section>
+  );
+}

@@ -6,7 +6,9 @@ import type * as THREE from "three";
 import type { AreaId } from "@/lib/config";
 import { MUSCLES, recLabel, type Muscle, type MuscleStat } from "@/lib/gym";
 import { sound } from "@/lib/sound";
-import { HomeBody, GymBody } from "./Body";
+import { HomeBody, GymBody, WorkBody } from "./Body";
+
+type Mode = "home" | "gym" | "work";
 
 type Engine = {
   setHome: (sev: Record<AreaId, 0 | 1 | 2>) => void;
@@ -27,9 +29,48 @@ const HOTSPOTS: Record<AreaId, [number, number, number][]> = {
   feet: [[-0.1, 0.05, 0.06], [0.1, 0.05, 0.06]],
 };
 
+// Work skin: a Halliburton-red coverall with reflective tape, white hard hat, gloves and boots.
+// Painted by height on the same body (feet at y=0, head top at y=2, facing +z), so no extra model is needed.
+function coverall(T: typeof import("three")) {
+  return new T.ShaderMaterial({
+    vertexShader: `varying vec3 vP; varying vec3 vN; varying vec3 vV;
+      void main(){ vec4 wp = modelMatrix * vec4(position,1.0); vP = wp.xyz; vec4 mv = viewMatrix * wp;
+        vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `varying vec3 vP; varying vec3 vN; varying vec3 vV;
+      float band(float y, float a, float b){ return step(a, y) * step(y, b); }
+      void main(){
+        float y = vP.y, ax = abs(vP.x);
+        vec3 red = vec3(0.80, 0.05, 0.07), tape = vec3(0.86, 0.88, 0.90), dark = vec3(0.10, 0.10, 0.12);
+        vec3 c = red; float shine = 0.0;
+        bool hand = y < 0.97 && ax > 0.235;
+        if (y < 0.16) c = dark;                                   // safety boots
+        else if (y > 1.865) { c = vec3(0.95); shine = 0.35; }     // hard hat
+        else if (y > 1.845) c = vec3(0.85);                       // hat brim
+        else if (y > 1.69) c = vP.z < -0.03 ? vec3(0.08, 0.06, 0.05) : vec3(0.55, 0.36, 0.25); // hair, face
+        else if (y > 1.63) c = vec3(0.55, 0.03, 0.05);            // collar
+        else if (hand) c = vec3(0.92, 0.70, 0.12);                // work gloves
+        else {
+          float t = band(y, 0.33, 0.37) + band(y, 0.41, 0.43)     // shin tape
+                  + band(y, 1.37, 1.41)                           // chest and upper-arm tape
+                  + band(y, 1.06, 1.09) * step(0.2, ax);          // forearm tape
+          if (t > 0.0) { c = tape; shine = 0.6; }
+          if (ax < 0.2 && band(y, 0.99, 1.03) > 0.0 && t == 0.0) c = dark;               // belt
+          if (ax < 0.006 && vP.z > 0.0 && y > 1.04 && y < 1.62 && t == 0.0) c = dark;    // zip
+          if (vP.x > 0.055 && vP.x < 0.13 && y > 1.46 && y < 1.5 && vP.z > 0.06) c = vec3(0.96); // chest patch
+        }
+        vec3 n = normalize(vN), v = normalize(vV);
+        float d = max(dot(n, normalize(vec3(0.4, 0.7, 0.6))), 0.0);
+        float f = pow(1.0 - abs(dot(n, v)), 2.0);
+        float spec = pow(max(dot(reflect(-normalize(vec3(0.4, 0.7, 0.6)), n), v), 0.0), 24.0) * shine;
+        vec3 col = c * (0.38 + 0.72 * d) + spec + f * vec3(0.35, 0.45, 1.0) * 0.35;
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  });
+}
+
 async function createEngine(
   el: HTMLDivElement,
-  mode: "home" | "gym",
+  mode: Mode,
   onPick: (key: string) => void,
 ): Promise<Engine> {
   const T = await import("three");
@@ -54,7 +95,7 @@ async function createEngine(
   controls.target.set(0, 1.0, 0);
   controls.enableZoom = false; controls.enablePan = false; controls.enableDamping = true;
   controls.minPolarAngle = Math.PI / 2 - 0.35; controls.maxPolarAngle = Math.PI / 2 + 0.2;
-  controls.autoRotate = !reduce; controls.autoRotateSpeed = 0.7;
+  controls.autoRotate = !reduce; controls.autoRotateSpeed = mode === "work" ? 0.45 : 0.7;
   let idleTimer = 0;
   controls.addEventListener("start", () => { controls.autoRotate = false; clearTimeout(idleTimer); });
   controls.addEventListener("end", () => { idleTimer = window.setTimeout(() => (controls.autoRotate = !reduce), 4000); });
@@ -80,7 +121,7 @@ async function createEngine(
         gl_FragColor = vec4(uColor * (0.25 + f * 1.2), (0.06 + f * 0.8) * uOpacity); }`,
     transparent: true, depthWrite: false,
   });
-  skin.material = holo; skin.renderOrder = 2;
+  skin.material = mode === "work" ? coverall(T) : holo; skin.renderOrder = 2;
 
   const muscleMeshes: THREE.Mesh[] = [];
   const mats = new Map<string, THREE.MeshStandardMaterial>();
@@ -120,6 +161,7 @@ async function createEngine(
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
     const r = renderer.domElement.getBoundingClientRect();
     ray.setFromCamera(new T.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+    if (mode === "work") return;
     const targets = mode === "home" ? spots.map((x) => x.hit) : muscleMeshes;
     const hit = ray.intersectObjects(targets, false)[0];
     if (!hit) return;
@@ -193,7 +235,7 @@ async function createEngine(
   };
 }
 
-function useEngine(mode: "home" | "gym", onPick: (k: string) => void) {
+function useEngine(mode: Mode, onPick: (k: string) => void) {
   const ref = useRef<HTMLDivElement>(null);
   const [engine, setEngine] = useState<Engine | null>(null);
   const [failed, setFailed] = useState(false);
@@ -228,6 +270,16 @@ export function GymBody3D({ side, stats, onPick }: { side: "front" | "back"; sta
   return (
     <div className="body3d" ref={ref} role="img" aria-label={`3D muscle map. ${summary}`}>
       {!engine && <span className="body3d-load">Loading muscles…</span>}
+    </div>
+  );
+}
+
+export function WorkBody3D({ level, label }: { level: number; label: string }) {
+  const { ref, engine, failed } = useEngine("work", () => {});
+  if (failed) return <WorkBody />;
+  return (
+    <div className="body3d" ref={ref} role="img" aria-label={`3D figure in a Halliburton coverall. ${label}, level ${level}.`}>
+      {!engine && <span className="body3d-load">Suiting up…</span>}
     </div>
   );
 }

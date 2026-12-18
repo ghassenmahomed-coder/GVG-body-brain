@@ -5,11 +5,11 @@ import { areaSeverity, type Item, type TaskDTO, type ExpiryDTO, type TodoDTO, ty
 import { AddSheet, Pick, PersonFields } from "./AddSheet";
 import { HomeBody3D } from "./Body3D";
 import { sound } from "@/lib/sound";
-import { DueField, Sheet, api, json, type ToastMsg } from "./ui";
+import { DueField, Sheet, SkinPager, api, json, useSwipe, type Skin, type ToastMsg } from "./ui";
 import { PhotoButton } from "./Camera";
 import NewsRadar from "./NewsRadar";
 
-type Props = { items: Item[]; loading: boolean; onGym: () => void; reload: () => Promise<void>; toast: (t: ToastMsg) => void; gymDaysWeek: number };
+type Props = { items: Item[]; loading: boolean; onGym: () => void; reload: () => Promise<void>; toast: (t: ToastMsg) => void; gymDaysWeek: number; onSkin: (s: Skin) => void };
 
 function Row({ it, onOpen }: { it: Item; onOpen: (it: Item) => void }) {
   return (
@@ -60,7 +60,8 @@ function AreaList({ area, items, onOpen }: { area: AreaId; items: Item[]; onOpen
   );
 }
 
-export default function TodayView({ items, loading, onGym, reload, toast, gymDaysWeek }: Props) {
+export default function TodayView({ items, loading, onGym, reload, toast, gymDaysWeek, onSkin }: Props) {
+  const swipe = useSwipe(() => onSkin("work"));
   const [area, setArea] = useState<AreaId | null>(null);
   const [open, setOpen] = useState<Item | null>(null);
   const [adding, setAdding] = useState<AreaId | null>(null);
@@ -77,8 +78,9 @@ export default function TodayView({ items, loading, onGym, reload, toast, gymDay
 
   return (
     <section className="grid">
-      <div className="figure">
+      <div className="figure" {...swipe}>
         <HomeBody3D sev={sev} onPick={pick} />
+        <SkinPager current="body" onGo={onSkin} />
         <div className="chips">
           {AREA_ORDER.map((a) => {
             const n = items.filter((i) => i.area === a && i.sev > 0).length;

@@ -2,6 +2,7 @@
 import "server-only";
 import { Client } from "@notionhq/client";
 import { NOTION } from "./config";
+import { levelNum } from "./work";
 
 let client: Client | null = null;
 function notion() {
@@ -424,4 +425,50 @@ export async function checkTodo(blockId: string) {
   const b: any = await notion().blocks.retrieve({ block_id: blockId });
   if (b.type !== "to_do") throw new Error("That item is not a Notion to-do.");
   await notion().blocks.update({ block_id: blockId, to_do: { checked: true } } as any);
+}
+
+// Work – Halliburton: competencies, trainings and the shift log, read-only.
+const rel = (p: any): string[] => (p?.relation ?? []).map((r: any) => r.id);
+const status = (p: any): string => p?.status?.name ?? p?.select?.name ?? "";
+
+export async function listWork() {
+  const [comp, train, log] = await Promise.all([
+    queryAll(NOTION.workCompetencies),
+    queryAll(NOTION.workTrainings),
+    queryAll(NOTION.workLog, { sorts: [{ property: "Datum", direction: "descending" }] }),
+  ]);
+  const competencies = comp.map((r) => ({
+    id: r.id,
+    url: r.url,
+    title: text(r.properties.Competency),
+    current: levelNum(sel(r.properties["Current level"])),
+    target: levelNum(sel(r.properties["Target level"])),
+    max: num(r.properties["Max level"]) || 1,
+    progress: num(r.properties["Progress %"]),
+    nextStep: text(r.properties["Next step"]),
+    category: sel(r.properties.Category),
+    lastAssessed: date(r.properties["Last assessed"]),
+  }));
+  const trainings = train.map((r) => {
+    const s = status(r.properties.Status);
+    return {
+      id: r.id,
+      url: r.url,
+      title: text(r.properties.Training),
+      status: (s === "Done" || s === "In progress" ? s : "To do") as "To do" | "In progress" | "Done",
+      doneOn: date(r.properties["Done on"]),
+      due: date(r.properties.Due),
+      expires: date(r.properties.Expires),
+      competencies: rel(r.properties.Competencies),
+    };
+  });
+  const entries = log.map((r) => ({
+    id: r.id,
+    url: r.url,
+    title: text(r.properties.Werk) || "Dienst",
+    date: date(r.properties.Datum),
+    signOff: !!r.properties["Sign-off gevraagd"]?.checkbox,
+    competencies: rel(r.properties.Competencies),
+  }));
+  return { competencies, trainings, log: entries };
 }

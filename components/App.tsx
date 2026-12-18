@@ -8,7 +8,9 @@ import { isoDay } from "@/lib/dates";
 import { buildItems, type TodayDTO } from "@/lib/today";
 import TodayView from "./TodayView";
 import GymView from "./GymView";
-import { Toast, api, type ToastMsg } from "./ui";
+import WorkView from "./WorkView";
+import type { WorkDTO } from "@/lib/work";
+import { Toast, api, type Skin, type ToastMsg } from "./ui";
 import { sound } from "@/lib/sound";
 
 function afterWork(d: Date) {
@@ -18,7 +20,9 @@ function afterWork(d: Date) {
 }
 
 export default function App() {
-  const [view, setView] = useState<"home" | "gym">("home");
+  const [view, setView] = useState<"home" | "gym" | "work">("home");
+  const [work, setWork] = useState<WorkDTO | null>(null);
+  const [workLoading, setWorkLoading] = useState(false);
   const [today, setToday] = useState<TodayDTO | null>(null);
   const [sets, setSets] = useState<GymSet[]>([]);
   const [checkins, setCheckins] = useState<CheckIn[]>([]);
@@ -31,7 +35,7 @@ export default function App() {
   useEffect(() => setSoundOn(sound.enabled()), []);
 
   useEffect(() => {
-    const route = () => setView(location.hash === "#gym" ? "gym" : "home");
+    const route = () => setView(location.hash === "#gym" ? "gym" : location.hash === "#work" ? "work" : "home");
     route(); window.addEventListener("hashchange", route);
     return () => window.removeEventListener("hashchange", route);
   }, []);
@@ -58,6 +62,15 @@ export default function App() {
     try { const r = await api<{ checkins: CheckIn[] }>("/api/gym/checkins"); setCheckins(r.checkins); }
     catch (e) { setErrors((x) => [...x, "Check-ins: " + (e as Error).message]); }
   }, []);
+  // Work – Halliburton loads the first time you open Work, and again on Refresh.
+  const loadWork = useCallback(async () => {
+    setWorkLoading(true);
+    try { setWork(await api<WorkDTO>("/api/work")); setErrors((x) => x.filter((m) => !/^Work:/.test(m))); }
+    catch (e) { setErrors((x) => [...x.filter((m) => !/^Work:/.test(m)), "Work: " + (e as Error).message]); }
+    setWorkLoading(false);
+  }, []);
+  useEffect(() => { if (view === "work" && !work && !workLoading) loadWork(); }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
+  const goSkin = useCallback((s: Skin) => { if (s === "body") location.hash = "home"; else if (s === "work") location.hash = "work"; }, []);
   loadTodayRef.current = loadToday;
   useEffect(() => { loadToday(); loadSets(); loadCheckins(); }, [loadToday, loadSets, loadCheckins]);
   // Refresh when you come back to the app.
@@ -90,6 +103,7 @@ export default function App() {
         </div>
         <nav className="tabs" aria-label="Views">
           <a href="#home" aria-current={view === "home" ? "page" : undefined}>Today</a>
+          <a href="#work" aria-current={view === "work" ? "page" : undefined}>Work</a>
           <a href="#gym" aria-current={view === "gym" ? "page" : undefined}>Gym</a>
         </nav>
       </header>
@@ -100,12 +114,14 @@ export default function App() {
       </div>
       {errors.length > 0 && (
         <div className="banner" role="alert">
-          Some data didn&apos;t load: {errors.join(" · ")}. <button className="btn small" onClick={() => { setErrors([]); loadToday(); loadSets(); }}>Try again</button>
+          Some data didn&apos;t load: {errors.join(" · ")}. <button className="btn small" onClick={() => { setErrors([]); loadToday(); loadSets(); if (view === "work") loadWork(); }}>Try again</button>
         </div>
       )}
 
       {view === "home" ? (
-        <TodayView items={items} loading={loading} onGym={() => (location.hash = "gym")} reload={loadToday} toast={setToast} gymDaysWeek={gymDaysWeek} />
+        <TodayView items={items} loading={loading} onGym={() => (location.hash = "gym")} reload={loadToday} toast={setToast} gymDaysWeek={gymDaysWeek} onSkin={goSkin} />
+      ) : view === "work" ? (
+        <WorkView data={work} loading={workLoading} toast={setToast} onSkin={goSkin} />
       ) : (
         <GymView sets={sets} setSets={setSets} stats={stats} loading={gymLoading} toast={setToast} checkins={checkins} setCheckins={setCheckins} todayCheck={todayCheck} />
       )}
@@ -116,7 +132,7 @@ export default function App() {
           <button onClick={() => { const on = !soundOn; sound.set(on); setSoundOn(on); if (on) sound.tap(); }} aria-pressed={soundOn}>{soundOn ? "Sound on" : "Sound off"}</button>
           {today && today.google === false && <a href="/api/google/connect">Connect Google</a>}
           {today && today.google && (today.googleAccounts ?? 1) < 2 && <a href="/api/google/connect">Add second Google account</a>}
-          <button onClick={() => { loadToday(); loadSets(); }}>Refresh</button>
+          <button onClick={() => { loadToday(); loadSets(); if (view === "work") loadWork(); }}>Refresh</button>
           <button onClick={lock}>Lock</button>
         </span>
       </footer>

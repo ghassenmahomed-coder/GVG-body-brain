@@ -83,3 +83,36 @@ export function DueField({ id, label, value, onChange, placeholder }: { id: stri
     </div>
   );
 }
+
+// A quick sideways flick on the figure swaps the skin; a slow drag still turns the 3D body.
+export function useSwipe(onLeft?: () => void, onRight?: () => void) {
+  const start = useRef<{ x: number; y: number; t: number } | null>(null);
+  return {
+    onPointerDownCapture: (e: React.PointerEvent) => { start.current = { x: e.clientX, y: e.clientY, t: performance.now() }; },
+    onPointerUpCapture: (e: React.PointerEvent) => {
+      const s = start.current; start.current = null;
+      if (!s) return;
+      const dx = e.clientX - s.x, dy = e.clientY - s.y, dt = performance.now() - s.t;
+      if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6 || dt > 450) return;
+      if (dx < 0) onLeft?.(); else onRight?.();
+    },
+  };
+}
+
+export type Skin = "body" | "work" | "offshore";
+const SKINS: { id: Skin; label: string }[] = [{ id: "body", label: "Body" }, { id: "work", label: "Work" }, { id: "offshore", label: "Offshore" }];
+// Dots under the figure: Body, Work, and the offshore gear that unlocks after the GranMorgu boss fight.
+export function SkinPager({ current, onGo, offshoreUnlocked = false }: { current: Skin; onGo: (s: Skin) => void; offshoreUnlocked?: boolean }) {
+  return (
+    <div className="skins" role="group" aria-label="Skins. Flick the figure sideways to switch.">
+      {SKINS.map((s) => {
+        const locked = s.id === "offshore" && !offshoreUnlocked;
+        return (
+          <button key={s.id} aria-pressed={current === s.id} disabled={locked} onClick={() => onGo(s.id)} title={locked ? "Unlocks after the GranMorgu boss fight" : undefined}>
+            <i />{s.label}{locked && <small> locked</small>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

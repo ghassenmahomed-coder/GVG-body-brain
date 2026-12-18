@@ -22,6 +22,26 @@ function Silhouette() {
   );
 }
 
+// Flat fallback for the work skin: the same outline in a red coverall with reflective tape and a hard hat.
+export function WorkBody() {
+  return (
+    <svg viewBox="0 0 200 445" role="img" aria-label="Figure in a Halliburton coverall">
+      <g className="coverall"><Silhouette /></g>
+      <ellipse cx={100} cy={42} rx={26} ry={31} fill="#8c5c40" />
+      <path d="M72,34 Q72,8 100,8 Q128,8 128,34 L134,36 L66,36 Z" fill="#f2f2f2" />
+      <circle cx={33} cy={258} r={10} fill="#e8b31f" /><circle cx={167} cy={258} r={10} fill="#e8b31f" />
+      <ellipse cx={78} cy={426} rx={13} ry={7} fill="#17171c" /><ellipse cx={122} cy={426} rx={13} ry={7} fill="#17171c" />
+      <g fill="#dfe2e6">
+        <rect x={56} y={128} width={88} height={6} rx={2} />
+        <rect x={69} y={360} width={26} height={5} /><rect x={105} y={360} width={26} height={5} />
+        <rect x={34} y={200} width={18} height={5} /><rect x={148} y={200} width={18} height={5} />
+      </g>
+      <rect x={68} y={214} width={64} height={7} fill="#17171c" />
+      <rect x={108} y={112} width={16} height={7} rx={1.5} fill="#f5f5f5" />
+    </svg>
+  );
+}
+
 const keyAct = (fn: () => void) => (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); } };
 
 export function HomeBody({ sev, onPick }: { sev: Record<AreaId, 0 | 1 | 2>; onPick: (a: AreaId) => void }) {
