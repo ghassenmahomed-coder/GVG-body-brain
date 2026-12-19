@@ -511,7 +511,19 @@ async function listRules(): Promise<Rules> {
     name: text(r.properties.Name).trim(),
     level: typeof r.properties.Level?.number === "number" ? r.properties.Level.number : 1,
   }));
-  return { xp: xp.length ? xp : DEFAULT_RULES.xp, ranks: ranks.length ? ranks : DEFAULT_RULES.ranks };
+  const bossRow = rows.find((r) => sel(r.properties.Type) === "Boss" && text(r.properties.Name).trim());
+  const steps = rows.filter((r) => sel(r.properties.Type) === "Boss step" && text(r.properties.Name).trim()).map((r) => ({
+    label: text(r.properties.Name).trim(),
+    done: !!r.properties.Done?.checkbox,
+    trainings: rel(r.properties.Trainings),
+    competencies: rel(r.properties.Competencies),
+    level: typeof r.properties.Level?.number === "number" ? r.properties.Level.number : 1,
+  }));
+  return {
+    xp: xp.length ? xp : DEFAULT_RULES.xp,
+    ranks: ranks.length ? ranks : DEFAULT_RULES.ranks,
+    boss: { name: bossRow ? text(bossRow.properties.Name).trim() : DEFAULT_RULES.boss.name, steps },
+  };
 }
 
 export async function listWork() {

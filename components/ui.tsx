@@ -110,14 +110,14 @@ export function useSwipe(onLeft?: () => void, onRight?: () => void) {
 
 export type Skin = "body" | "work" | "offshore";
 const SKINS: { id: Skin; label: string }[] = [{ id: "body", label: "Body" }, { id: "work", label: "Work" }, { id: "offshore", label: "Offshore" }];
-// Dots under the figure: Body, Work, and the offshore gear that unlocks after the GranMorgu boss fight.
+// Dots under the figure: Body, Work, and the offshore gear that unlocks when the big boss is beaten.
 export function SkinPager({ current, onGo, offshoreUnlocked = false }: { current: Skin; onGo: (s: Skin) => void; offshoreUnlocked?: boolean }) {
   return (
     <div className="skins" role="group" aria-label="Skins. Flick the figure sideways to switch.">
       {SKINS.map((s) => {
         const locked = s.id === "offshore" && !offshoreUnlocked;
         return (
-          <button key={s.id} aria-pressed={current === s.id} disabled={locked} onClick={() => onGo(s.id)} title={locked ? "Unlocks after the GranMorgu boss fight" : undefined}>
+          <button key={s.id} aria-pressed={current === s.id} disabled={locked} onClick={() => onGo(s.id)} title={locked ? "Unlocks when you beat your big boss" : undefined}>
             <i />{s.label}{locked && <small> locked</small>}
           </button>
         );

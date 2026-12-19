@@ -16,7 +16,8 @@ export type LearnCard = { id: string; url: string; title: string; icon: string; 
 // Game rules, kept in Notion so the numbers and rank names can be changed there. These defaults are used
 // only when that list is empty or can't be read.
 export type XpRule = { name: string; xp: number; match: string[] };
-export type Rules = { xp: XpRule[]; ranks: { name: string; level: number }[] };
+export type BossStep = { label: string; done: boolean; trainings: string[]; competencies: string[]; level: number };
+export type Rules = { xp: XpRule[]; ranks: { name: string; level: number }[]; boss: { name: string; steps: BossStep[] } };
 export const DEFAULT_RULES: Rules = {
   xp: [
     { name: "Offshore course", xp: 250, match: ["bosiet", "huet", "offshore"] },
@@ -27,6 +28,7 @@ export const DEFAULT_RULES: Rules = {
     { name: "Sign-off asked", xp: 25, match: [] },
   ],
   ranks: ["Greenhand", "Floorhand", "Shaker hand", "Solids hand", "Senior hand", "Lead hand", "Offshore ready"].map((name, i) => ({ name, level: i + 1 })),
+  boss: { name: "Big boss", steps: [] },
 };
 const ruleXp = (r: Rules, word: RegExp, fallback: number) => r.xp.find((x) => word.test(x.name))?.xp ?? fallback;
 export const competencyXp = (r: Rules) => ruleXp(r, /competenc/i, 500);
@@ -84,20 +86,26 @@ export function trainingsFor(c: Competency, trainings: Training[]) {
   return trainings.filter((t) => t.competencies.includes(c.id));
 }
 
-// The boss fight: what stands between you and going offshore on GranMorgu.
+// The big boss: its name and steps come from Game rules in Notion. A step is done when Done is ticked there,
+// or all its linked trainings are Done, or all its linked competencies reach its level.
 export type BossReq = { label: string; done: boolean; detail: string };
-export function bossFight(d: WorkDTO): { reqs: BossReq[]; done: number; unlocked: boolean } {
-  const cow = d.trainings.filter((t) => /control of work/i.test(t.title));
-  const cowDone = cow.filter((t) => t.status === "Done").length;
-  const bosiet = d.trainings.find((t) => /bosiet/i.test(t.title));
-  const hse = d.competencies.find((c) => /jobsite hse/i.test(c.title));
-  const reqs: BossReq[] = [
-    { label: "Control of Work (Noble)", done: cow.length > 0 && cowDone === cow.length, detail: `${cowDone} of ${cow.length || 3} modules done` },
-    { label: "BOSIET offshore safety", done: bosiet?.status === "Done", detail: bosiet ? (bosiet.status === "Done" ? `Done${bosiet.doneOn ? " " + bosiet.doneOn : ""}` : bosiet.status) : "Not in Trainings yet" },
-    { label: "Jobsite HSE level 1", done: (hse?.current ?? 0) >= 1, detail: hse ? `Now level ${hse.current}` : "Not in Competencies yet" },
-  ];
+export function bossFight(d: WorkDTO): { name: string; reqs: BossReq[]; done: number; unlocked: boolean } {
+  const boss = (d.rules ?? DEFAULT_RULES).boss;
+  const reqs: BossReq[] = boss.steps.map((s) => {
+    const tr = d.trainings.filter((t) => s.trainings.includes(t.id));
+    const cs = d.competencies.filter((c) => s.competencies.includes(c.id));
+    const need = s.level || 1;
+    const trDone = tr.filter((t) => t.status === "Done").length;
+    const linkedDone = (tr.length > 0 || cs.length > 0) && trDone === tr.length && cs.every((c) => c.current >= need);
+    const done = s.done || linkedDone;
+    const detail = done ? "Done"
+      : tr.length ? `${trDone} of ${tr.length} training${tr.length === 1 ? "" : "s"} done`
+      : cs.length ? cs.map((c) => `${short(c.title)} now level ${c.current} of ${need}`).join(" · ")
+      : "Tick Done in Game rules when it's done";
+    return { label: s.label, done, detail };
+  });
   const done = reqs.filter((r) => r.done).length;
-  return { reqs, done, unlocked: done === reqs.length };
+  return { name: boss.name, reqs, done, unlocked: reqs.length > 0 && done === reqs.length };
 }
 
 // Level checklists, read from the to-do lists under each "L1 ...", "L1.2 ...", "L2" heading in a competency's Notion page.

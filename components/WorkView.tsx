@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { NOTION } from "@/lib/config";
 import { MON } from "@/lib/dates";
-import { bossFight, DEFAULT_RULES, levelPlans, nextPlan, notesFor, playerLevel, rankName, shiftXp, short, trainingXp, trainingsFor, xpLines, type Competency, type LearnBlock, type LearnCard, type LevelPlan, type TextPart, type WorkDTO } from "@/lib/work";
+import { bossFight, DEFAULT_RULES, levelPlans, nextPlan, notesFor, playerLevel, rankName, shiftXp, short, trainingXp, xpLines, type Competency, type LearnBlock, type LearnCard, type LevelPlan, type TextPart, type WorkDTO } from "@/lib/work";
 import { WorkBody3D } from "./Body3D";
 import { Sheet, SkinPager, useSwipe, type Skin, type ToastMsg } from "./ui";
 import { sound } from "@/lib/sound";
@@ -84,12 +84,13 @@ export default function WorkView({ data, loading, toast, onSkin }: Props) {
   const [card, setCard] = useState<LearnCard | null>(null);
   const rules = data?.rules ?? DEFAULT_RULES;
   const [allXp, setAllXp] = useState(false);
+  const [allTr, setAllTr] = useState(false);
   const lines = useMemo(() => (data ? xpLines(data) : []), [data]);
   const xp = lines.reduce((s, l) => s + l.xp, 0);
   const lv = playerLevel(xp);
   const boss = data ? bossFight(data) : null;
   const swipe = useSwipe(
-    () => (boss?.unlocked ? onSkin("offshore") : toast({ text: "Offshore gear unlocks after the GranMorgu boss fight" })),
+    () => (boss?.unlocked ? onSkin("offshore") : toast({ text: "Offshore gear unlocks when you beat your big boss" })),
     () => onSkin("body"),
   );
 
@@ -107,14 +108,12 @@ export default function WorkView({ data, loading, toast, onSkin }: Props) {
   const todo = trainings.filter((t) => t.status !== "Done").sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999") || trainingXp(b, rules) - trainingXp(a, rules));
   const done = trainings.filter((t) => t.status === "Done").sort((a, b) => (b.doneOn ?? "").localeCompare(a.doneOn ?? ""));
   const comps = data?.competencies ?? [];
-  const atTarget = comps.filter((c) => c.current >= c.target && c.target > 0).length;
 
   return (
     <section className="grid">
       <div className="figure work-fig" {...swipe}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: 8 }}>
           <span className="note">Operator Assistant II · Baroid</span>
-          <span className="note mono">{loading && !data ? "…" : `${xp} XP`}</span>
         </div>
         <WorkBody3D level={lv.level} label={rankName(lv.level, rules)} />
         <SkinPager current="work" onGo={onSkin} offshoreUnlocked={!!boss?.unlocked} />
@@ -124,17 +123,11 @@ export default function WorkView({ data, loading, toast, onSkin }: Props) {
             <div className="plv mono">Lv {lv.level}</div>
           </div>
           <div className="xpbar" role="progressbar" aria-valuemin={lv.from} aria-valuemax={lv.to} aria-valuenow={xp} aria-label="XP to next level"><i style={{ width: `${Math.max(3, lv.pct)}%` }} /></div>
-          <div className="note">{data ? `${lv.to - xp} XP to level ${lv.level + 1}` : "Loading your XP…"}</div>
+          <div className="note">{data ? `${xp} XP · ${lv.to - xp} to level ${lv.level + 1}` : "Loading your XP…"}</div>
         </div>
       </div>
 
       <div className="panel">
-        <div className="stats">
-          <div className="stat"><div className="v">{xp}</div><div className="k">XP earned</div></div>
-          <div className="stat"><div className="v">{done.length}/{trainings.length}</div><div className="k">trainings done</div></div>
-          <div className="stat"><div className="v">{atTarget}/{comps.length}</div><div className="k">competencies at target</div></div>
-        </div>
-
         <div className="sec">
           <div className="sec-h"><h2>Competencies</h2><span className="note">Your quests · sign-offs raise the level</span></div>
           <div className="quests">
@@ -183,10 +176,11 @@ export default function WorkView({ data, loading, toast, onSkin }: Props) {
           <a className="more" href={NOTION_URL(NOTION.workLearnPage)} target="_blank" rel="noopener noreferrer">Add or reorder cards in Notion</a>
         </div>
 
-        {boss && (
+        {boss && boss.reqs.length > 0 && (
           <div className="sec">
-            <div className="sec-h"><h2>Boss fight: GranMorgu offshore</h2><span className="note">{boss.done} of {boss.reqs.length} ready</span></div>
+            <div className="sec-h"><h2>Big boss</h2><span className="note">{boss.done} of {boss.reqs.length} steps done</span></div>
             <div className={"boss" + (boss.unlocked ? " won" : "")}>
+              <div className="qt">{boss.name}</div>
               <div className="qbar"><i style={{ width: `${(boss.done / boss.reqs.length) * 100}%` }} /></div>
               {boss.reqs.map((r) => (
                 <div key={r.label} className={"req" + (r.done ? " done" : "")}>
@@ -194,35 +188,37 @@ export default function WorkView({ data, loading, toast, onSkin }: Props) {
                   <div><div className="t">{r.label}</div><div className="note">{r.detail}</div></div>
                 </div>
               ))}
-              <p className="note" style={{ margin: 0 }}>{boss.unlocked ? "Unlocked: your offshore gear skin is ready." : "Clear all three to unlock the offshore gear skin."}</p>
+              <p className="note" style={{ margin: 0 }}>{boss.unlocked ? "Beaten: your offshore gear skin is ready." : "Clear every step to unlock the offshore gear skin."} <a href={NOTION_URL(NOTION.workRulesPage)} target="_blank" rel="noopener noreferrer">Change the boss or its steps</a></p>
             </div>
           </div>
         )}
 
         <div className="sec">
-          <div className="sec-h"><h2>Trainings</h2><span className="note">Each one is XP</span></div>
+          <div className="sec-h"><h2>Trainings</h2><span className="note">Next up · each one is XP</span></div>
           <div className="list">
             {todo.length > 0 && <div className="group-h">To do<span className="note">{todo.length}</span></div>}
-            {todo.map((t) => (
+            {(allTr ? todo : todo.slice(0, 3)).map((t) => (
               <a key={t.id} className="row" href={NOTION_URL(t.id)} target="_blank" rel="noopener noreferrer">
                 <span className="bar" />
                 <div><div className="t">{t.title}</div><div className="d">{t.status === "In progress" ? "In progress" : t.due ? `Due ${day(t.due)}` : "No date yet"}</div></div>
                 <span className="when xp">+{trainingXp(t, rules)} XP</span>
               </a>
             ))}
-            {done.length > 0 && <div className="group-h">Done<span className="note">{done.length}</span></div>}
-            {done.map((t) => (
+            {allTr && done.length > 0 && <div className="group-h">Done<span className="note">{done.length}</span></div>}
+            {allTr && done.map((t) => (
               <a key={t.id} className="row done" href={NOTION_URL(t.id)} target="_blank" rel="noopener noreferrer">
                 <span className="bar" />
                 <div><div className="t">{t.title}</div><div className="d">Done {day(t.doneOn)}{t.expires ? ` · expires ${day(t.expires)}` : ""}</div></div>
                 <span className="when xp got">+{trainingXp(t, rules)}</span>
               </a>
             ))}
+            {trainings.length > 3 && <button className="more" onClick={() => setAllTr(!allTr)}>{allTr ? "Show less" : `Show all ${trainings.length} (${done.length} done)`}</button>}
             {!loading && !trainings.length && <div className="empty">No trainings yet.</div>}
           </div>
         </div>
 
         <div className="sec">
+          <a className="btn primary logshift" href={NOTION_URL(NOTION.workLogPage)} target="_blank" rel="noopener noreferrer">Log a shift</a>
           <div className="sec-h"><h2>XP log</h2><span className="note">{data?.log.length ? `${data.log.length} shifts logged` : `Log a shift in Werklog: +${shiftXp(rules)} XP`}</span></div>
           <div className="list">
             {(allXp ? lines : lines.slice(0, 5)).map((l, i) => (
@@ -251,15 +247,6 @@ export default function WorkView({ data, loading, toast, onSkin }: Props) {
                 {levelPlans(open, trainings).map((p) => <LevelBlock key={p.level} p={p} open={p.level === (nextPlan(open, trainings)?.level ?? -1)} />)}
               </div>
             )}
-            <div className="sec-h" style={{ margin: "4px 0 0" }}><h2 style={{ fontSize: ".95rem" }}>Linked trainings</h2></div>
-            <div className="list">
-              {trainingsFor(open, trainings).map((t) => (
-                <a key={t.id} className={"row" + (t.status === "Done" ? " done" : "")} href={NOTION_URL(t.id)} target="_blank" rel="noopener noreferrer">
-                  <span className="bar" /><div><div className="t">{t.title}</div><div className="d">{t.status}</div></div><span className="when xp">+{trainingXp(t, rules)}</span>
-                </a>
-              ))}
-              {!trainingsFor(open, trainings).length && <div className="empty">No trainings linked to this one yet.</div>}
-            </div>
             {open.lastAssessed && <p className="note" style={{ margin: 0 }}>Last checked {day(open.lastAssessed)}. Level {open.current + 1} is worth 500 XP.</p>}
             <a className="btn primary" href={NOTION_URL(open.id)} target="_blank" rel="noopener noreferrer">Open in Notion</a>
           </div>
@@ -271,12 +258,17 @@ export default function WorkView({ data, loading, toast, onSkin }: Props) {
           <Sheet title={card.title} eyebrow={card.category || "Learn"} onClose={() => setCard(null)}>
             <div className="form learn-body">
               {card.summary && <p className="lead">{card.summary}</p>}
-              {card.sections.map((sec, i) => (
-                <div key={i} className="lsec">
-                  {sec.title && <h3>{sec.title}</h3>}
-                  <Blocks blocks={sec.blocks} />
-                </div>
-              ))}
+              {card.sections.map((sec, i) => {
+                const q = /question|vragen/i.test(sec.title);
+                return (
+                  <div key={i} className={"lsec" + (q ? " myq" : "")}>
+                    {sec.title && <h3>{sec.title}</h3>}
+                    <Blocks blocks={sec.blocks} />
+                    {q && !sec.blocks.length && <p className="note">No questions yet. Write one under this heading in Notion, then ask me in the chat to answer it. The answer goes on this card.</p>}
+                    {q && <a className="more" href={NOTION_URL(card.id)} target="_blank" rel="noopener noreferrer">Add a question</a>}
+                  </div>
+                );
+              })}
               <div className="lsec">
                 <h3>From your work log</h3>
                 {notes.length ? (
