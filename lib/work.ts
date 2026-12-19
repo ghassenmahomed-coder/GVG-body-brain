@@ -5,29 +5,56 @@ export type Training = { id: string; url: string; title: string; status: "To do"
 export type CheckItem = { text: string; checked: boolean };
 export type CheckGroup = { level: number; title: string; items: CheckItem[] };
 export type Competency = { id: string; url: string; title: string; current: number; target: number; max: number; progress: number; nextStep: string; category: string; lastAssessed: string | null; checklist: CheckGroup[] };
-export type LogEntry = { id: string; url: string; title: string; date: string | null; signOff: boolean; competencies: string[] };
-export type WorkDTO = { competencies: Competency[]; trainings: Training[]; log: LogEntry[]; fetchedAt: string };
+export type LogEntry = { id: string; url: string; title: string; date: string | null; signOff: boolean; competencies: string[]; equipment: string; learned: string; location: string };
+
+// Learn cards: one Notion page per piece of equipment or work area. Each heading in the page is a section.
+export type TextPart = { text: string; href?: string; bold?: boolean };
+export type LearnBlock = { kind: "p" | "li" | "num"; parts: TextPart[] };
+export type LearnSection = { title: string; blocks: LearnBlock[] };
+export type LearnCard = { id: string; url: string; title: string; icon: string; category: string; order: number; summary: string; keywords: string[]; sections: LearnSection[] };
+
+// Game rules, kept in Notion so the numbers and rank names can be changed there. These defaults are used
+// only when that list is empty or can't be read.
+export type XpRule = { name: string; xp: number; match: string[] };
+export type Rules = { xp: XpRule[]; ranks: { name: string; level: number }[] };
+export const DEFAULT_RULES: Rules = {
+  xp: [
+    { name: "Offshore course", xp: 250, match: ["bosiet", "huet", "offshore"] },
+    { name: "Exam", xp: 200, match: ["exam"] },
+    { name: "Training", xp: 100, match: [] },
+    { name: "Competency level", xp: 500, match: [] },
+    { name: "Shift log", xp: 25, match: [] },
+    { name: "Sign-off asked", xp: 25, match: [] },
+  ],
+  ranks: ["Greenhand", "Floorhand", "Shaker hand", "Solids hand", "Senior hand", "Lead hand", "Offshore ready"].map((name, i) => ({ name, level: i + 1 })),
+};
+const ruleXp = (r: Rules, word: RegExp, fallback: number) => r.xp.find((x) => word.test(x.name))?.xp ?? fallback;
+export const competencyXp = (r: Rules) => ruleXp(r, /competenc/i, 500);
+export const shiftXp = (r: Rules) => ruleXp(r, /shift|werklog/i, 25);
+export const signOffXp = (r: Rules) => ruleXp(r, /sign.?off/i, 25);
+
+export type WorkDTO = { competencies: Competency[]; trainings: Training[]; log: LogEntry[]; learn: LearnCard[]; rules: Rules; fetchedAt: string };
 
 // "L3" -> 3, "0" or "To fill in" -> 0.
 export const levelNum = (s: string) => { const m = /^L?(\d)$/.exec(s.trim()); return m ? Number(m[1]) : 0; };
 
-// XP per thing you finish. An exam or an offshore ticket weighs more than a web training.
-export function trainingXp(t: Pick<Training, "title">) {
-  if (/bosiet|huet|offshore/i.test(t.title)) return 250;
-  if (/exam/i.test(t.title)) return 200;
-  return 100;
+// XP per training: the first XP rule whose match words are in the training's name, highest XP first;
+// otherwise the plain training rule.
+export function trainingXp(t: Pick<Training, "title">, r: Rules = DEFAULT_RULES) {
+  const name = t.title.toLowerCase();
+  const hit = r.xp.filter((x) => x.match.length && x.match.some((w) => w && name.includes(w))).sort((a, b) => b.xp - a.xp)[0];
+  if (hit) return hit.xp;
+  return r.xp.find((x) => /^training/i.test(x.name) && !x.match.length)?.xp ?? 100;
 }
-export const XP_PER_COMPETENCY_LEVEL = 500;
-export const XP_PER_LOG = 25;
-export const XP_PER_SIGNOFF = 25;
 
 export type XpLine = { label: string; xp: number; date: string | null };
 
 export function xpLines(d: WorkDTO): XpLine[] {
   const out: XpLine[] = [];
-  d.trainings.filter((t) => t.status === "Done").forEach((t) => out.push({ label: t.title, xp: trainingXp(t), date: t.doneOn }));
-  d.competencies.forEach((c) => { for (let l = 1; l <= c.current; l++) out.push({ label: `${short(c.title)} level ${l}`, xp: XP_PER_COMPETENCY_LEVEL, date: c.lastAssessed }); });
-  d.log.forEach((e) => out.push({ label: `Shift log: ${e.title}`, xp: XP_PER_LOG + (e.signOff ? XP_PER_SIGNOFF : 0), date: e.date }));
+  const r = d.rules ?? DEFAULT_RULES;
+  d.trainings.filter((t) => t.status === "Done").forEach((t) => out.push({ label: t.title, xp: trainingXp(t, r), date: t.doneOn }));
+  d.competencies.forEach((c) => { for (let l = 1; l <= c.current; l++) out.push({ label: `${short(c.title)} level ${l}`, xp: competencyXp(r), date: c.lastAssessed }); });
+  d.log.forEach((e) => out.push({ label: `Shift log: ${e.title}`, xp: shiftXp(r) + (e.signOff ? signOffXp(r) : 0), date: e.date }));
   return out.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
 }
 
@@ -38,9 +65,18 @@ export function playerLevel(xp: number) {
   return { level, xp, from, to, pct: Math.round(((xp - from) / (to - from)) * 100) };
 }
 
-// Ranks follow the player level. Just names for the game, not Halliburton job titles.
-const RANKS = ["Greenhand", "Floorhand", "Shaker hand", "Solids hand", "Senior hand", "Lead hand", "Offshore ready"];
-export const rankName = (level: number) => RANKS[Math.min(RANKS.length - 1, level - 1)];
+// Ranks follow the player level: the rank with the highest start level at or below yours. Just names for the game.
+export function rankName(level: number, r: Rules = DEFAULT_RULES) {
+  const ranks = (r.ranks.length ? r.ranks : DEFAULT_RULES.ranks).slice().sort((a, b) => a.level - b.level);
+  return (ranks.filter((k) => k.level <= level).pop() ?? ranks[0]).name;
+}
+
+// Learn: Werklog notes that mention a card's keywords (in what you did, the equipment or what you learned).
+export function notesFor(card: LearnCard, log: LogEntry[]) {
+  const words = card.keywords.map((w) => w.toLowerCase()).filter((w) => w.length > 2);
+  if (!words.length) return [];
+  return log.filter((e) => { const hay = `${e.title} ${e.equipment} ${e.learned}`.toLowerCase(); return words.some((w) => hay.includes(w)); });
+}
 
 export const short = (title: string) => title.replace(/^BAR-BSS-/i, "");
 

@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { NOTION } from "@/lib/config";
 import { MON } from "@/lib/dates";
-import { bossFight, levelPlans, nextPlan, playerLevel, rankName, short, trainingXp, trainingsFor, xpLines, XP_PER_LOG, type Competency, type LevelPlan, type WorkDTO } from "@/lib/work";
+import { bossFight, DEFAULT_RULES, levelPlans, nextPlan, notesFor, playerLevel, rankName, shiftXp, short, trainingXp, trainingsFor, xpLines, type Competency, type LearnBlock, type LearnCard, type LevelPlan, type TextPart, type WorkDTO } from "@/lib/work";
 import { WorkBody3D } from "./Body3D";
 import { Sheet, SkinPager, useSwipe, type Skin, type ToastMsg } from "./ui";
 import { sound } from "@/lib/sound";
@@ -58,8 +58,31 @@ function LevelBlock({ p, open: startOpen }: { p: LevelPlan; open: boolean }) {
   );
 }
 
+function Text({ parts }: { parts: TextPart[] }) {
+  return <>{parts.map((p, i) => {
+    const t = p.bold ? <b>{p.text}</b> : p.text;
+    return p.href && /^https?:\/\//.test(p.href) ? <a key={i} href={p.href} target="_blank" rel="noopener noreferrer">{t}</a> : <span key={i}>{t}</span>;
+  })}</>;
+}
+
+// One section of a Learn card: paragraphs, and runs of list items grouped into one list.
+function Blocks({ blocks }: { blocks: LearnBlock[] }) {
+  const out: React.ReactNode[] = [];
+  for (let i = 0; i < blocks.length; ) {
+    const b = blocks[i];
+    if (b.kind === "p") { out.push(<p key={i}><Text parts={b.parts} /></p>); i++; continue; }
+    const run: LearnBlock[] = [];
+    while (i < blocks.length && blocks[i].kind === b.kind) run.push(blocks[i++]);
+    const items = run.map((r, k) => <li key={k}><Text parts={r.parts} /></li>);
+    out.push(b.kind === "num" ? <ol key={i}>{items}</ol> : <ul key={i}>{items}</ul>);
+  }
+  return <>{out}</>;
+}
+
 export default function WorkView({ data, loading, toast, onSkin }: Props) {
   const [open, setOpen] = useState<Competency | null>(null);
+  const [card, setCard] = useState<LearnCard | null>(null);
+  const rules = data?.rules ?? DEFAULT_RULES;
   const [allXp, setAllXp] = useState(false);
   const lines = useMemo(() => (data ? xpLines(data) : []), [data]);
   const xp = lines.reduce((s, l) => s + l.xp, 0);
@@ -75,13 +98,13 @@ export default function WorkView({ data, loading, toast, onSkin }: Props) {
     if (!data) return;
     try {
       const last = Number(localStorage.getItem(LEVEL_KEY) || 0);
-      if (last && lv.level > last) { sound.record(); toast({ text: `Level up! You're now level ${lv.level}, ${rankName(lv.level)}`, kind: "pb" }); }
+      if (last && lv.level > last) { sound.record(); toast({ text: `Level up! You're now level ${lv.level}, ${rankName(lv.level, rules)}`, kind: "pb" }); }
       localStorage.setItem(LEVEL_KEY, String(lv.level));
     } catch {}
   }, [data, lv.level]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const trainings = data?.trainings ?? [];
-  const todo = trainings.filter((t) => t.status !== "Done").sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999") || trainingXp(b) - trainingXp(a));
+  const todo = trainings.filter((t) => t.status !== "Done").sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999") || trainingXp(b, rules) - trainingXp(a, rules));
   const done = trainings.filter((t) => t.status === "Done").sort((a, b) => (b.doneOn ?? "").localeCompare(a.doneOn ?? ""));
   const comps = data?.competencies ?? [];
   const atTarget = comps.filter((c) => c.current >= c.target && c.target > 0).length;
@@ -93,11 +116,11 @@ export default function WorkView({ data, loading, toast, onSkin }: Props) {
           <span className="note">Operator Assistant II · Baroid</span>
           <span className="note mono">{loading && !data ? "…" : `${xp} XP`}</span>
         </div>
-        <WorkBody3D level={lv.level} label={rankName(lv.level)} />
+        <WorkBody3D level={lv.level} label={rankName(lv.level, rules)} />
         <SkinPager current="work" onGo={onSkin} offshoreUnlocked={!!boss?.unlocked} />
         <div className="player">
           <div className="player-h">
-            <div><div className="eyebrow">Rank</div><div className="rank">{rankName(lv.level)}</div></div>
+            <div><div className="eyebrow">Rank</div><div className="rank">{rankName(lv.level, rules)}</div></div>
             <div className="plv mono">Lv {lv.level}</div>
           </div>
           <div className="xpbar" role="progressbar" aria-valuemin={lv.from} aria-valuemax={lv.to} aria-valuenow={xp} aria-label="XP to next level"><i style={{ width: `${Math.max(3, lv.pct)}%` }} /></div>
@@ -139,6 +162,27 @@ export default function WorkView({ data, loading, toast, onSkin }: Props) {
           </div>
         </div>
 
+        <div className="sec">
+          <div className="sec-h"><h2>Learn</h2><span className="note">Your gear and work, plus your own notes</span></div>
+          <div className="learn">
+            {(data?.learn ?? []).map((c) => {
+              const n = data ? notesFor(c, data.log).length : 0;
+              return (
+                <button key={c.id} className="lcard" onClick={() => setCard(c)}>
+                  <span className="lc-ic" aria-hidden>{c.icon || "📘"}</span>
+                  <span className="lc-b">
+                    <span className="qt">{c.title}</span>
+                    {c.summary && <span className="note">{c.summary}</span>}
+                    <span className="lc-m">{c.category && <span className="pill">{c.category}</span>}{n > 0 && <span className="pill on">{n} note{n === 1 ? "" : "s"} from your log</span>}</span>
+                  </span>
+                </button>
+              );
+            })}
+            {!loading && !(data?.learn ?? []).length && <div className="empty">No cards yet. Add one in the Learn list on Work – Halliburton in Notion.</div>}
+          </div>
+          <a className="more" href={NOTION_URL(NOTION.workLearnPage)} target="_blank" rel="noopener noreferrer">Add or reorder cards in Notion</a>
+        </div>
+
         {boss && (
           <div className="sec">
             <div className="sec-h"><h2>Boss fight: GranMorgu offshore</h2><span className="note">{boss.done} of {boss.reqs.length} ready</span></div>
@@ -163,7 +207,7 @@ export default function WorkView({ data, loading, toast, onSkin }: Props) {
               <a key={t.id} className="row" href={NOTION_URL(t.id)} target="_blank" rel="noopener noreferrer">
                 <span className="bar" />
                 <div><div className="t">{t.title}</div><div className="d">{t.status === "In progress" ? "In progress" : t.due ? `Due ${day(t.due)}` : "No date yet"}</div></div>
-                <span className="when xp">+{trainingXp(t)} XP</span>
+                <span className="when xp">+{trainingXp(t, rules)} XP</span>
               </a>
             ))}
             {done.length > 0 && <div className="group-h">Done<span className="note">{done.length}</span></div>}
@@ -171,7 +215,7 @@ export default function WorkView({ data, loading, toast, onSkin }: Props) {
               <a key={t.id} className="row done" href={NOTION_URL(t.id)} target="_blank" rel="noopener noreferrer">
                 <span className="bar" />
                 <div><div className="t">{t.title}</div><div className="d">Done {day(t.doneOn)}{t.expires ? ` · expires ${day(t.expires)}` : ""}</div></div>
-                <span className="when xp got">+{trainingXp(t)}</span>
+                <span className="when xp got">+{trainingXp(t, rules)}</span>
               </a>
             ))}
             {!loading && !trainings.length && <div className="empty">No trainings yet.</div>}
@@ -179,7 +223,7 @@ export default function WorkView({ data, loading, toast, onSkin }: Props) {
         </div>
 
         <div className="sec">
-          <div className="sec-h"><h2>XP log</h2><span className="note">{data?.log.length ? `${data.log.length} shifts logged` : `Log a shift in Werklog: +${XP_PER_LOG} XP`}</span></div>
+          <div className="sec-h"><h2>XP log</h2><span className="note">{data?.log.length ? `${data.log.length} shifts logged` : `Log a shift in Werklog: +${shiftXp(rules)} XP`}</span></div>
           <div className="list">
             {(allXp ? lines : lines.slice(0, 5)).map((l, i) => (
               <div key={i} className="row"><span className="bar" /><div><div className="t">{l.label}</div><div className="d">{day(l.date)}</div></div><span className="when xp got">+{l.xp}</span></div>
@@ -191,8 +235,9 @@ export default function WorkView({ data, loading, toast, onSkin }: Props) {
 
         <div className="actions">
           <a className="btn" href={NOTION_URL(NOTION.workPage)} target="_blank" rel="noopener noreferrer">Open Work – Halliburton in Notion</a>
+          <a className="btn" href={NOTION_URL(NOTION.workRulesPage)} target="_blank" rel="noopener noreferrer">Change XP and rank names</a>
         </div>
-        <p className="note" style={{ margin: 0 }}>The app only reads. Change levels, trainings and shift logs in Notion, and Work follows.</p>
+        <p className="note" style={{ margin: 0 }}>The app only reads. Change levels, trainings, shift logs, Learn cards and game rules in Notion, and Work follows.</p>
       </div>
 
       {open && (
@@ -210,7 +255,7 @@ export default function WorkView({ data, loading, toast, onSkin }: Props) {
             <div className="list">
               {trainingsFor(open, trainings).map((t) => (
                 <a key={t.id} className={"row" + (t.status === "Done" ? " done" : "")} href={NOTION_URL(t.id)} target="_blank" rel="noopener noreferrer">
-                  <span className="bar" /><div><div className="t">{t.title}</div><div className="d">{t.status}</div></div><span className="when xp">+{trainingXp(t)}</span>
+                  <span className="bar" /><div><div className="t">{t.title}</div><div className="d">{t.status}</div></div><span className="when xp">+{trainingXp(t, rules)}</span>
                 </a>
               ))}
               {!trainingsFor(open, trainings).length && <div className="empty">No trainings linked to this one yet.</div>}
@@ -220,6 +265,41 @@ export default function WorkView({ data, loading, toast, onSkin }: Props) {
           </div>
         </Sheet>
       )}
+      {card && (() => {
+        const notes = data ? notesFor(card, data.log) : [];
+        return (
+          <Sheet title={card.title} eyebrow={card.category || "Learn"} onClose={() => setCard(null)}>
+            <div className="form learn-body">
+              {card.summary && <p className="lead">{card.summary}</p>}
+              {card.sections.map((sec, i) => (
+                <div key={i} className="lsec">
+                  {sec.title && <h3>{sec.title}</h3>}
+                  <Blocks blocks={sec.blocks} />
+                </div>
+              ))}
+              <div className="lsec">
+                <h3>From your work log</h3>
+                {notes.length ? (
+                  <div className="list">
+                    {notes.map((e) => (
+                      <a key={e.id} className="row" href={NOTION_URL(e.id)} target="_blank" rel="noopener noreferrer">
+                        <span className="bar" />
+                        <div>
+                          <div className="t">{e.title}</div>
+                          <div className="d">{[day(e.date), e.location, e.equipment].filter(Boolean).join(" · ")}</div>
+                          {e.learned && <div className="d">{e.learned}</div>}
+                        </div>
+                      </a>
+                    ))}
+                  </div>
+                ) : <p className="note">Nothing yet. Log a shift in Werklog that mentions {card.keywords[0] || "this"} and it shows up here.</p>}
+              </div>
+              <a className="btn primary" href={NOTION_URL(card.id)} target="_blank" rel="noopener noreferrer">Edit this card in Notion</a>
+              <p className="note" style={{ margin: 0 }}>Each heading in the Notion page is a section here. Change Keywords to choose which work log notes show.</p>
+            </div>
+          </Sheet>
+        );
+      })()}
     </section>
   );
 }

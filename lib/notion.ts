@@ -2,7 +2,7 @@
 import "server-only";
 import { Client } from "@notionhq/client";
 import { NOTION } from "./config";
-import { levelNum, type CheckGroup } from "./work";
+import { DEFAULT_RULES, levelNum, type CheckGroup, type LearnBlock, type LearnCard, type LearnSection, type Rules, type TextPart } from "./work";
 
 let client: Client | null = null;
 function notion() {
@@ -433,13 +433,7 @@ const status = (p: any): string => p?.status?.name ?? p?.select?.name ?? "";
 
 // Level checklists in a competency page: headings that start with L<n> (or L<n>.<m>) group the to-do items under them.
 async function checklist(pageId: string): Promise<CheckGroup[]> {
-  const blocks: any[] = [];
-  let cursor: string | undefined;
-  do {
-    const res: any = await notion().blocks.children.list({ block_id: pageId, page_size: 100, start_cursor: cursor });
-    blocks.push(...res.results);
-    cursor = res.has_more ? res.next_cursor : undefined;
-  } while (cursor);
+  const blocks = await allBlocks(pageId);
   const plain = (rt: any[]) => (rt ?? []).map((t: any) => t.plain_text).join("").trim();
   const groups: CheckGroup[] = [];
   let cur: CheckGroup | null = null;
@@ -457,11 +451,76 @@ async function checklist(pageId: string): Promise<CheckGroup[]> {
   return groups.filter((g) => g.items.length);
 }
 
+async function allBlocks(pageId: string) {
+  const blocks: any[] = [];
+  let cursor: string | undefined;
+  do {
+    const res: any = await notion().blocks.children.list({ block_id: pageId, page_size: 100, start_cursor: cursor });
+    blocks.push(...res.results);
+    cursor = res.has_more ? res.next_cursor : undefined;
+  } while (cursor);
+  return blocks;
+}
+
+// A Learn card's page: every heading starts a section; paragraphs and list items fill it. Text before the
+// first heading goes in an untitled section. Other block types (pictures, tables) are left out for now.
+function parts(rt: any[]): TextPart[] {
+  return (rt ?? []).map((t: any) => ({ text: t.plain_text, ...(t.href ? { href: t.href } : {}), ...(t.annotations?.bold ? { bold: true } : {}) }));
+}
+async function learnSections(pageId: string): Promise<LearnSection[]> {
+  const out: LearnSection[] = [];
+  let cur: LearnSection | null = null;
+  const push = (b: LearnBlock) => { if (!cur) { cur = { title: "", blocks: [] }; out.push(cur); } cur.blocks.push(b); };
+  for (const b of await allBlocks(pageId)) {
+    if (/^heading_[123]$/.test(b.type)) { cur = { title: parts(b[b.type].rich_text).map((p) => p.text).join("").trim(), blocks: [] }; out.push(cur); }
+    else if (b.type === "paragraph") { const p = parts(b.paragraph.rich_text); if (p.length) push({ kind: "p", parts: p }); }
+    else if (b.type === "bulleted_list_item") push({ kind: "li", parts: parts(b.bulleted_list_item.rich_text) });
+    else if (b.type === "numbered_list_item") push({ kind: "num", parts: parts(b.numbered_list_item.rich_text) });
+    else if (b.type === "to_do") push({ kind: "li", parts: parts(b.to_do.rich_text) });
+    else if (b.type === "callout" || b.type === "quote") push({ kind: "p", parts: parts(b[b.type].rich_text) });
+  }
+  return out.filter((x) => x.title || x.blocks.length);
+}
+
+async function listLearn(): Promise<LearnCard[]> {
+  const rows = (await queryAll(NOTION.workLearn)).filter((r) => r.properties.Show?.checkbox);
+  const cards = rows.map((r) => ({
+    id: r.id,
+    url: r.url,
+    title: text(r.properties.Name),
+    icon: r.icon?.type === "emoji" ? r.icon.emoji : "",
+    category: sel(r.properties.Category),
+    order: typeof r.properties.Order?.number === "number" ? r.properties.Order.number : 9999,
+    summary: text(r.properties.Summary),
+    keywords: text(r.properties.Keywords).split(",").map((w) => w.trim()).filter(Boolean),
+    sections: [] as LearnSection[],
+  })).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
+  const secs = await Promise.all(cards.map((c) => learnSections(c.id).catch(() => [] as LearnSection[])));
+  cards.forEach((c, i) => (c.sections = secs[i]));
+  return cards;
+}
+
+async function listRules(): Promise<Rules> {
+  const rows = await queryAll(NOTION.workRules);
+  const xp = rows.filter((r) => sel(r.properties.Type) === "XP" && typeof r.properties.XP?.number === "number").map((r) => ({
+    name: text(r.properties.Name).trim(),
+    xp: r.properties.XP.number as number,
+    match: text(r.properties["Match words"]).split(",").map((w) => w.trim().toLowerCase()).filter(Boolean),
+  }));
+  const ranks = rows.filter((r) => sel(r.properties.Type) === "Rank" && text(r.properties.Name).trim()).map((r) => ({
+    name: text(r.properties.Name).trim(),
+    level: typeof r.properties.Level?.number === "number" ? r.properties.Level.number : 1,
+  }));
+  return { xp: xp.length ? xp : DEFAULT_RULES.xp, ranks: ranks.length ? ranks : DEFAULT_RULES.ranks };
+}
+
 export async function listWork() {
-  const [comp, train, log] = await Promise.all([
+  const [comp, train, log, learn, rules] = await Promise.all([
     queryAll(NOTION.workCompetencies),
     queryAll(NOTION.workTrainings),
     queryAll(NOTION.workLog, { sorts: [{ property: "Datum", direction: "descending" }] }),
+    listLearn().catch(() => [] as LearnCard[]),
+    listRules().catch(() => DEFAULT_RULES),
   ]);
   const lists = await Promise.all(comp.map((r) => checklist(r.id).catch(() => [] as CheckGroup[])));
   const competencies = comp.map((r, i) => ({
@@ -497,6 +556,9 @@ export async function listWork() {
     date: date(r.properties.Datum),
     signOff: !!r.properties["Sign-off gevraagd"]?.checkbox,
     competencies: rel(r.properties.Competencies),
+    equipment: text(r.properties.Apparatuur),
+    learned: text(r.properties["Wat ik leerde"]),
+    location: text(r.properties.Locatie),
   }));
-  return { competencies, trainings, log: entries };
+  return { competencies, trainings, log: entries, learn, rules };
 }

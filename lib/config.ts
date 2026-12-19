@@ -36,6 +36,10 @@ export const NOTION = {
   workTrainings: "43987417-e3fa-81c2-b088-000bed7386ff",
   workCompetencies: "43987417-e3fa-8169-9175-000b0ec5cdd9",
   workLog: "43a87417-e3fa-810b-8caa-000b0a0f43fe",
+  workLearn: "43b87417-e3fa-81d0-ade2-000bd9017a1b",
+  workLearnPage: "43b87417e3fa81c795d8e8a0802d2429",
+  workRulesPage: "43b87417e3fa81a8863bca65741dd932",
+  workRules: "43b87417-e3fa-81af-af4c-000b2f76f207",
   // Where the per-body-part Add buttons write.
   ideasPage: "41b87417e3fa819aa673ebbd2296883f",
   referencePage: "41b87417e3fa816ba5f5dccf9a856c8d",
