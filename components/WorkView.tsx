@@ -88,7 +88,7 @@ export default function WorkView({ data, loading, toast, onSkin }: Props) {
 
   return (
     <section className="grid">
-      <div className="figure" {...swipe}>
+      <div className="figure work-fig" {...swipe}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: 8 }}>
           <span className="note">Operator Assistant II · Baroid</span>
           <span className="note mono">{loading && !data ? "…" : `${xp} XP`}</span>

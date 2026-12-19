@@ -13,7 +13,7 @@
 html,body{margin:0}
 body{min-height:100svh;background:radial-gradient(120% 60% at 50% 0%,#1b37b5,var(--bg) 55%,#070d33) fixed var(--bg);color:var(--fg);font-family:var(--f-text),system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.45;
   padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
-  padding-top:calc(14px + env(safe-area-inset-top,0px));padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
+  padding-top:calc(14px + env(safe-area-inset-top,0px));padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
 .wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
 h1,h2,h3{font-family:var(--f-display),system-ui,sans-serif;font-weight:700;margin:0;text-wrap:balance;letter-spacing:-.01em}
 h1{font-size:1.7rem} h2{font-size:1.15rem}
@@ -339,3 +339,6 @@ a.row{color:inherit;text-decoration:none}
 .chkrow.done .t{color:var(--muted);text-decoration:line-through}
 .chkrow .tag{margin-left:6px;font-size:.7rem;padding:1px 6px;border-radius:999px;background:var(--surface2);color:var(--muted);text-decoration:none;display:inline-block}
 .ok-t{color:var(--ok)}
+
+/* Work view: keep the figure a little shorter so the rank card and XP line show on the first screen. */
+.work-fig .body3d{width:min(100%,calc(54svh * 0.6))}

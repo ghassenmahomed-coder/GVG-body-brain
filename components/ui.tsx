@@ -85,15 +85,24 @@ export function DueField({ id, label, value, onChange, placeholder }: { id: stri
 }
 
 // A quick sideways flick on the figure swaps the skin; a slow drag still turns the 3D body.
+// Switching skins takes a deliberate flick: long (at least 40% of the figure's width), quick and level.
+// A slow drag still just turns the figure, and a short or wobbly move does nothing.
 export function useSwipe(onLeft?: () => void, onRight?: () => void) {
-  const start = useRef<{ x: number; y: number; t: number } | null>(null);
+  const start = useRef<{ x: number; y: number; t: number; id: number } | null>(null);
+  const down = useRef(0);
   return {
-    onPointerDownCapture: (e: React.PointerEvent) => { start.current = { x: e.clientX, y: e.clientY, t: performance.now() }; },
+    onPointerDownCapture: (e: React.PointerEvent) => {
+      down.current += 1;
+      start.current = down.current === 1 ? { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId } : null;
+    },
+    onPointerCancelCapture: () => { down.current = Math.max(0, down.current - 1); start.current = null; },
     onPointerUpCapture: (e: React.PointerEvent) => {
+      down.current = Math.max(0, down.current - 1);
       const s = start.current; start.current = null;
-      if (!s) return;
+      if (!s || s.id !== e.pointerId) return;
       const dx = e.clientX - s.x, dy = e.clientY - s.y, dt = performance.now() - s.t;
-      if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6 || dt > 450) return;
+      const need = Math.max(120, e.currentTarget.getBoundingClientRect().width * 0.4);
+      if (Math.abs(dx) < need || Math.abs(dy) > Math.abs(dx) * 0.35 || dt > 400 || Math.abs(dx) / dt < 0.5) return;
       if (dx < 0) onLeft?.(); else onRight?.();
     },
   };
