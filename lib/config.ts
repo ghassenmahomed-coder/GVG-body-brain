@@ -7,7 +7,7 @@ const N = "https://www.notion.so/";
 export const AREAS: Record<AreaId, { name: string; sub: string; link: string; linkName: string; label: string }> = {
   brain: { name: "Brain", sub: "Knowledge, notes, ideas", link: N + "41b87417e3fa819aa673ebbd2296883f", linkName: "Ideas", label: "brain" },
   eyes: { name: "Eyes", sub: "What you watch and read", link: N + "41b87417e3fa816ba5f5dccf9a856c8d", linkName: "03 Reference", label: "eyes" },
-  hands: { name: "Hands", sub: "Projects and work", link: N + "41b87417e3fa8108b49aee30904d38f5", linkName: "02 Projects", label: "hands" },
+  hands: { name: "Hands", sub: "Your projects", link: N + "41b87417e3fa8108b49aee30904d38f5", linkName: "02 Projects", label: "hands" },
   heart: { name: "Heart", sub: "People and follow-ups", link: N + "41b87417e3fa81229546c001ad1e3a52", linkName: "Contacts", label: "heart" },
   belly: { name: "Belly", sub: "Money: income, buckets, loans", link: N + "41b87417e3fa81089cf0e24dbdd86b60", linkName: "GVG Brain (Money)", label: "money" },
   muscles: { name: "Muscles", sub: "Gym tracking", link: N + "42387417e3fa81d79a61cdbf3d3fadaf", linkName: "Workout log", label: "muscles" },
@@ -15,10 +15,14 @@ export const AREAS: Record<AreaId, { name: string; sub: string; link: string; li
 };
 export const AREA_ORDER: AreaId[] = ["brain", "eyes", "hands", "heart", "belly", "muscles", "feet"];
 
+// Todoist projects whose name matches this belong to the Work side only (shifts and work to-dos),
+// never to a body part. Rename the project in Todoist and keep "Halliburton" in its name.
+export const WORK_PROJECT = /halliburton/i;
+
 // A Todoist task lands on a body part by label first (@heart, @feet ...),
 // then by project name, then falls back to Brain (the Inbox).
 export const PROJECT_AREA: { match: RegExp; area: AreaId }[] = [
-  { match: /binnenland|brokopondo|documentaire|sprint|suri|tru tori|gvg|halliburton/i, area: "hands" },
+  { match: /binnenland|brokopondo|documentaire|sprint|suri|tru tori|gvg/i, area: "hands" },
   { match: /huishouden|admin|auto|vehicle/i, area: "feet" },
   { match: /gym|workout/i, area: "muscles" },
   { match: /geld|money|financ|ibkr|budget|lening/i, area: "belly" },
@@ -75,9 +79,6 @@ export const NOTION = {
 export const WEEK = {
   gymDays: [3, 5, 6, 0],
   motorDays: [1, 2, 4],
-  workUntil: "17:00",
-  // Work end time per weekday (0 = Sunday). Saturday is a half day.
-  workDays: { 1: "17:00", 2: "17:00", 3: "17:00", 4: "17:00", 5: "17:00", 6: "12:00" } as Record<number, string>,
 };
 
 export const TIMEZONE = "America/Paramaribo";

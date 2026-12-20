@@ -30,6 +30,7 @@ export type TodoistTask = {
   priority: number;
   added_at?: string;
   due: null | { date: string; string?: string; is_recurring?: boolean; datetime?: string | null };
+  duration?: null | { amount: number; unit: "minute" | "day" };
 };
 export type TodoistProject = { id: string; name: string };
 

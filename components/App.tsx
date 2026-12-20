@@ -13,8 +13,8 @@ import type { WorkDTO } from "@/lib/work";
 import { Toast, api, type Skin, type ToastMsg } from "./ui";
 import { sound } from "@/lib/sound";
 
-function afterWork(d: Date) {
-  if (WEEK.gymDays.includes(d.getDay())) return d.getDay() === 6 ? `gym from ${WEEK.workDays[6]}` : "gym";
+function dayPlan(d: Date) {
+  if (WEEK.gymDays.includes(d.getDay())) return "gym";
   if (WEEK.motorDays.includes(d.getDay())) return "motorrijles from 17:00";
   return "";
 }
@@ -108,9 +108,8 @@ export default function App() {
         </nav>
       </header>
       <div className="planline">
-        {WEEK.workDays[now.getDay()] && <span><b>Work</b> until {WEEK.workDays[now.getDay()]}</span>}
-        {afterWork(now) && <span><b>{WEEK.workDays[now.getDay()] ? "After work" : "Today"}</b> {afterWork(now)}</span>}
-        {afterWork(tomorrow) && <span><b>Tomorrow</b> {afterWork(tomorrow)}</span>}
+        {dayPlan(now) && <span><b>Today</b> {dayPlan(now)}</span>}
+        {dayPlan(tomorrow) && <span><b>Tomorrow</b> {dayPlan(tomorrow)}</span>}
       </div>
       {errors.length > 0 && (
         <div className="banner" role="alert">

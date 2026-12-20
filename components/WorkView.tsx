@@ -3,8 +3,8 @@
 // and GranMorgu offshore as the boss fight. Read-only: everything comes from Work – Halliburton in Notion.
 import { useEffect, useMemo, useState } from "react";
 import { NOTION } from "@/lib/config";
-import { MON } from "@/lib/dates";
-import { bossFight, DEFAULT_RULES, levelPlans, nextPlan, notesFor, playerLevel, rankName, shiftXp, short, trainingXp, xpLines, type Competency, type LearnBlock, type LearnCard, type LevelPlan, type TextPart, type WorkDTO } from "@/lib/work";
+import { MON, WD, dayDiff, parseDue } from "@/lib/dates";
+import { bossFight, DEFAULT_RULES, DEFAULT_SHIFT_MINUTES, type WorkTask, levelPlans, nextPlan, notesFor, playerLevel, rankName, shiftXp, short, trainingXp, xpLines, type Competency, type LearnBlock, type LearnCard, type LevelPlan, type TextPart, type WorkDTO } from "@/lib/work";
 import { WorkBody3D } from "./Body3D";
 import { Sheet, SkinPager, useSwipe, type Skin, type ToastMsg } from "./ui";
 import { sound } from "@/lib/sound";
@@ -54,6 +54,65 @@ function LevelBlock({ p, open: startOpen }: { p: LevelPlan; open: boolean }) {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+const hm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+const dayLabel = (d: Date, now: Date) => { const n = dayDiff(d, now); return n === 0 ? "Today" : n === 1 ? "Tomorrow" : `${WD[d.getDay()].slice(0, 3)} ${d.getDate()} ${MON[d.getMonth()]}`; };
+function shiftSpan(s: WorkTask) {
+  const start = parseDue(s.due!);
+  const end = new Date(start.getTime() + (s.minutes ?? DEFAULT_SHIFT_MINUTES) * 60000);
+  return { start, end };
+}
+
+// Shifts and work to-dos from the Halliburton project in Todoist.
+function Shifts({ td, now }: { td: NonNullable<WorkDTO["todoist"]>; now: Date }) {
+  const [all, setAll] = useState(false);
+  const upcoming = td.shifts.map((s) => ({ s, ...shiftSpan(s) })).filter((x) => x.end > now);
+  const cur = upcoming.find((x) => x.start <= now);
+  const head = cur ?? upcoming[0];
+  const rest = upcoming.filter((x) => x !== head);
+  const list = all ? rest : rest.slice(0, 5);
+  return (
+    <div className="sec">
+      <div className="sec-h"><h2>Shifts</h2><span className="note">From Todoist · Halliburton</span></div>
+      {head ? (
+        <div className={"shift-now" + (cur ? " on" : "")}>
+          <div className="eyebrow">{cur ? "On shift now" : "Next shift"}</div>
+          <div className="rank">{head.s.title}</div>
+          <div className="note">{dayLabel(head.start, now)} · {hm(head.start)} → {hm(head.end)}{!cur && dayDiff(head.start, now) > 1 ? ` · in ${dayDiff(head.start, now)} days` : ""}</div>
+        </div>
+      ) : <div className="empty">No shifts planned. Add them in your Halliburton project in Todoist, with "shift" in the name and a start time.</div>}
+      {list.length > 0 && (
+        <div className="list">
+          {list.map(({ s, start, end }) => (
+            <a key={s.id} className="row" href={s.url} target="_blank" rel="noopener noreferrer">
+              <span className="bar" />
+              <div><div className="t">{s.title}</div><div className="d">{dayLabel(start, now)} · {hm(start)} → {hm(end)}</div></div>
+            </a>
+          ))}
+          {rest.length > 5 && <button className="more" onClick={() => setAll(!all)}>{all ? "Show less" : `Show all ${rest.length}`}</button>}
+        </div>
+      )}
+      {td.tasks.length > 0 && (
+        <>
+          <div className="group-h" style={{ marginTop: 8 }}>Work to-dos<span className="note">{td.tasks.length}</span></div>
+          <div className="list">
+            {td.tasks.map((t) => {
+              const d = t.due ? parseDue(t.due) : null;
+              return (
+                <a key={t.id} className="row" href={t.url} target="_blank" rel="noopener noreferrer">
+                  <span className="bar" />
+                  <div><div className="t">{t.title}</div><div className="d">{d ? `${dayLabel(d, now)}${t.timed ? " " + hm(d) : ""}` : "No date"}</div></div>
+                </a>
+              );
+            })}
+          </div>
+        </>
+      )}
+      {td.error && <p className="note">Couldn't load Todoist just now.</p>}
+      {td.projectUrl && <a className="more" href={td.projectUrl} target="_blank" rel="noopener noreferrer">Change shifts and to-dos in Todoist</a>}
     </div>
   );
 }
@@ -128,6 +187,7 @@ export default function WorkView({ data, loading, toast, onSkin }: Props) {
       </div>
 
       <div className="panel">
+        {data?.todoist && <Shifts td={data.todoist} now={new Date()} />}
         <div className="sec">
           <div className="sec-h"><h2>Competencies</h2><span className="note">Your quests · sign-offs raise the level</span></div>
           <div className="quests">
@@ -216,6 +276,23 @@ export default function WorkView({ data, loading, toast, onSkin }: Props) {
             {!loading && !trainings.length && <div className="empty">No trainings yet.</div>}
           </div>
         </div>
+
+        {(data?.certs?.length ?? 0) > 0 && (
+          <div className="sec">
+            <div className="sec-h"><h2>Certificates</h2><span className="note">From Expiry Dates</span></div>
+            <div className="list">
+              {data!.certs!.map((c) => {
+                const n = c.expires ? dayDiff(parseDue(c.expires), new Date()) : null;
+                return (
+                  <a key={c.id} className={"row" + (n !== null && n < 0 ? " late" : "")} href={c.url} target="_blank" rel="noopener noreferrer">
+                    <span className="bar" />
+                    <div><div className="t">{c.document}</div><div className="d">{c.expires ? (n! < 0 ? `Expired ${day(c.expires)}` : `Expires ${day(c.expires)}`) : "No expiry date set"}</div></div>
+                  </a>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="sec">
           <a className="btn primary logshift" href={NOTION_URL(NOTION.workLogPage)} target="_blank" rel="noopener noreferrer">Log a shift</a>

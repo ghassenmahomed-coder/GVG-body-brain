@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { todoist } from "@/lib/todoist";
 import { activePeople, listExpiry, openTodos, pageQuietness } from "@/lib/notion";
 import { googleConfigured, mailFollowUps, moneyChecks, refreshTokens } from "@/lib/google";
-import { AREAS, AREA_ORDER, PROJECT_AREA, type AreaId } from "@/lib/config";
+import { AREAS, AREA_ORDER, PROJECT_AREA, WORK_PROJECT, type AreaId } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +22,8 @@ export async function GET() {
 
   const projName = new Map(projects.map((p) => [p.id, p.name]));
   const areaLabels = new Map(AREA_ORDER.map((a) => [AREAS[a].label, a]));
-  const tasks = (tasksR.status === "fulfilled" ? tasksR.value : []).map((t) => {
+  // Halliburton work (shifts, work to-dos) lives on the Work side only.
+  const tasks = (tasksR.status === "fulfilled" ? tasksR.value : []).filter((t) => !WORK_PROJECT.test(projName.get(t.project_id) || "")).map((t) => {
     const name = projName.get(t.project_id) || "";
     let area: AreaId = "brain";
     const byLabel = t.labels.map((l) => areaLabels.get(l.toLowerCase())).find(Boolean);
@@ -46,7 +47,8 @@ export async function GET() {
 
   return NextResponse.json({
     tasks,
-    expiry: expiryR.status === "fulfilled" ? expiryR.value : [],
+    // Work certificates show on the Work side, not on Feet.
+    expiry: expiryR.status === "fulfilled" ? expiryR.value.filter((e) => e.type !== "Work certificate") : [],
     pages: pagesR.status === "fulfilled" ? pagesR.value : [],
     todos: todosR.status === "fulfilled" ? todosR.value.todos : [],
     people: peopleR.status === "fulfilled" ? peopleR.value : [],

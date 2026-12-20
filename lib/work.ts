@@ -35,7 +35,15 @@ export const competencyXp = (r: Rules) => ruleXp(r, /competenc/i, 500);
 export const shiftXp = (r: Rules) => ruleXp(r, /shift|werklog/i, 25);
 export const signOffXp = (r: Rules) => ruleXp(r, /sign.?off/i, 25);
 
-export type WorkDTO = { competencies: Competency[]; trainings: Training[]; log: LogEntry[]; learn: LearnCard[]; rules: Rules; fetchedAt: string };
+// Work tasks from the Halliburton project in Todoist. A task with "shift" or "dienst" in its name is a shift;
+// its due time is the start and its Todoist duration the length (12 hours when no duration is set).
+export type WorkTask = { id: string; title: string; due: string | null; timed: boolean; minutes: number | null; url: string };
+export type WorkTodoist = { shifts: WorkTask[]; tasks: WorkTask[]; projectUrl: string | null; error?: string };
+export const isShift = (title: string) => /shift|dienst/i.test(title);
+export const DEFAULT_SHIFT_MINUTES = 12 * 60;
+
+export type WorkCert = { id: string; url: string; document: string; expires: string | null; notes: string };
+export type WorkDTO = { competencies: Competency[]; trainings: Training[]; log: LogEntry[]; learn: LearnCard[]; rules: Rules; todoist?: WorkTodoist; certs?: WorkCert[]; fetchedAt: string };
 
 // "L3" -> 3, "0" or "To fill in" -> 0.
 export const levelNum = (s: string) => { const m = /^L?(\d)$/.exec(s.trim()); return m ? Number(m[1]) : 0; };
