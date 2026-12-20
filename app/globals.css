@@ -360,3 +360,6 @@ a.row{color:inherit;text-decoration:none}
 .boss .qt{font-weight:700}
 .shift-now{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px}
 .shift-now.on{border-color:var(--accent)}
+.shift-now.off{border-color:var(--ok)}
+.offrow .t{color:var(--ok)}
+.offrow .bar{background:var(--ok)}

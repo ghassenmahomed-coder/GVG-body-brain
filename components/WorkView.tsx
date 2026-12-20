@@ -3,7 +3,7 @@
 // and GranMorgu offshore as the boss fight. Read-only: everything comes from Work – Halliburton in Notion.
 import { useEffect, useMemo, useState } from "react";
 import { NOTION } from "@/lib/config";
-import { MON, WD, dayDiff, parseDue } from "@/lib/dates";
+import { DAY, MON, WD, dayDiff, parseDue, sod } from "@/lib/dates";
 import { bossFight, DEFAULT_RULES, DEFAULT_SHIFT_MINUTES, type WorkTask, levelPlans, nextPlan, notesFor, playerLevel, rankName, shiftXp, short, trainingXp, xpLines, type Competency, type LearnBlock, type LearnCard, type LevelPlan, type TextPart, type WorkDTO } from "@/lib/work";
 import { WorkBody3D } from "./Body3D";
 import { Sheet, SkinPager, useSwipe, type Skin, type ToastMsg } from "./ui";
@@ -59,6 +59,7 @@ function LevelBlock({ p, open: startOpen }: { p: LevelPlan; open: boolean }) {
 }
 
 const hm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+const lc = (t: string) => (/^(Today|Tomorrow)$/.test(t) ? t.toLowerCase() : t);
 const dayLabel = (d: Date, now: Date) => { const n = dayDiff(d, now); return n === 0 ? "Today" : n === 1 ? "Tomorrow" : `${WD[d.getDay()].slice(0, 3)} ${d.getDate()} ${MON[d.getMonth()]}`; };
 function shiftSpan(s: WorkTask) {
   const start = parseDue(s.due!);
@@ -66,33 +67,69 @@ function shiftSpan(s: WorkTask) {
   return { start, end };
 }
 
-// Shifts and work to-dos from the Halliburton project in Todoist.
+// Shifts and work to-dos from the Halliburton project in Todoist. Days off are the days between two shifts
+// on which no shift starts, so they follow the shifts: change a shift in Todoist and the days off follow.
+type Off = { from: Date; to: Date; days: number };
+function daysOff(shifts: WorkTask[]): Off[] {
+  const days = [...new Set(shifts.map((s) => sod(parseDue(s.due!)).getTime()))].sort((a, b) => a - b);
+  const out: Off[] = [];
+  for (let i = 1; i < days.length; i++) {
+    const n = Math.round((days[i] - days[i - 1]) / DAY) - 1;
+    if (n > 0) out.push({ from: new Date(days[i - 1] + DAY), to: new Date(days[i] - DAY), days: n });
+  }
+  return out;
+}
+
 function Shifts({ td, now }: { td: NonNullable<WorkDTO["todoist"]>; now: Date }) {
   const [all, setAll] = useState(false);
+  const today = sod(now).getTime();
   const upcoming = td.shifts.map((s) => ({ s, ...shiftSpan(s) })).filter((x) => x.end > now);
+  const offs = daysOff(td.shifts).filter((o) => o.to.getTime() >= today);
   const cur = upcoming.find((x) => x.start <= now);
+  const offNow = !cur ? offs.find((o) => o.from.getTime() <= today && o.to.getTime() >= today) : undefined;
   const head = cur ?? upcoming[0];
-  const rest = upcoming.filter((x) => x !== head);
-  const list = all ? rest : rest.slice(0, 5);
+  type Row = { at: number; shift?: (typeof upcoming)[number]; off?: Off };
+  const rows: Row[] = [
+    ...upcoming.filter((x) => x !== head).map((x) => ({ at: x.start.getTime(), shift: x })),
+    ...offs.filter((o) => o !== offNow).map((o) => ({ at: o.from.getTime(), off: o })),
+  ].sort((a, b) => a.at - b.at);
+  const list = all ? rows : rows.slice(0, 6);
+  const range = (o: Off) => o.days === 1 ? dayLabel(o.from, now) : `${dayLabel(o.from, now)} – ${dayLabel(o.to, now)}`;
   return (
     <div className="sec">
       <div className="sec-h"><h2>Shifts</h2><span className="note">From Todoist · Halliburton</span></div>
-      {head ? (
+      {offNow ? (
+        <div className="shift-now off">
+          <div className="eyebrow">Day off</div>
+          <div className="rank">Off {offNow.days === 1 ? "today" : `until ${lc(dayLabel(offNow.to, now))}`}</div>
+          {head && <div className="note">Next: {head.s.title}, {lc(dayLabel(head.start, now))} {hm(head.start)}</div>}
+        </div>
+      ) : head ? (
         <div className={"shift-now" + (cur ? " on" : "")}>
           <div className="eyebrow">{cur ? "On shift now" : "Next shift"}</div>
           <div className="rank">{head.s.title}</div>
           <div className="note">{dayLabel(head.start, now)} · {hm(head.start)} → {hm(head.end)}{!cur && dayDiff(head.start, now) > 1 ? ` · in ${dayDiff(head.start, now)} days` : ""}</div>
         </div>
       ) : <div className="empty">No shifts planned. Add them in your Halliburton project in Todoist, with "shift" in the name and a start time.</div>}
+      {offNow && head && (
+        <div className="list">
+          <a className="row" href={head.s.url} target="_blank" rel="noopener noreferrer"><span className="bar" /><div><div className="t">{head.s.title}</div><div className="d">{dayLabel(head.start, now)} · {hm(head.start)} → {hm(head.end)}</div></div></a>
+        </div>
+      )}
       {list.length > 0 && (
         <div className="list">
-          {list.map(({ s, start, end }) => (
-            <a key={s.id} className="row" href={s.url} target="_blank" rel="noopener noreferrer">
+          {list.map((r) => r.shift ? (
+            <a key={r.shift.s.id} className="row" href={r.shift.s.url} target="_blank" rel="noopener noreferrer">
               <span className="bar" />
-              <div><div className="t">{s.title}</div><div className="d">{dayLabel(start, now)} · {hm(start)} → {hm(end)}</div></div>
+              <div><div className="t">{r.shift.s.title}</div><div className="d">{dayLabel(r.shift.start, now)} · {hm(r.shift.start)} → {hm(r.shift.end)}</div></div>
             </a>
+          ) : (
+            <div key={"off" + r.at} className="row offrow">
+              <span className="bar" />
+              <div><div className="t">Off</div><div className="d">{range(r.off!)} · {r.off!.days} day{r.off!.days === 1 ? "" : "s"}</div></div>
+            </div>
           ))}
-          {rest.length > 5 && <button className="more" onClick={() => setAll(!all)}>{all ? "Show less" : `Show all ${rest.length}`}</button>}
+          {rows.length > 6 && <button className="more" onClick={() => setAll(!all)}>{all ? "Show less" : `Show all ${rows.length}`}</button>}
         </div>
       )}
       {td.tasks.length > 0 && (
