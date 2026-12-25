@@ -9,7 +9,7 @@ export type LogEntry = { id: string; url: string; title: string; date: string | 
 
 // Learn cards: one Notion page per piece of equipment or work area. Each heading in the page is a section.
 export type TextPart = { text: string; href?: string; bold?: boolean };
-export type LearnBlock = { kind: "p" | "li" | "num"; parts: TextPart[] };
+export type LearnBlock = { kind: "p" | "li" | "num" | "img"; parts: TextPart[]; src?: string };
 export type LearnSection = { title: string; blocks: LearnBlock[] };
 export type LearnCard = { id: string; url: string; title: string; icon: string; category: string; order: number; summary: string; keywords: string[]; sections: LearnSection[] };
 

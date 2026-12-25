@@ -463,7 +463,7 @@ async function allBlocks(pageId: string) {
 }
 
 // A Learn card's page: every heading starts a section; paragraphs and list items fill it. Text before the
-// first heading goes in an untitled section. Other block types (pictures, tables) are left out for now.
+// first heading goes in an untitled section. Photos show too; other block types (tables, files) are left out.
 function parts(rt: any[]): TextPart[] {
   return (rt ?? []).map((t: any) => ({ text: t.plain_text, ...(t.href ? { href: t.href } : {}), ...(t.annotations?.bold ? { bold: true } : {}) }));
 }
@@ -478,6 +478,11 @@ async function learnSections(pageId: string): Promise<LearnSection[]> {
     else if (b.type === "numbered_list_item") push({ kind: "num", parts: parts(b.numbered_list_item.rich_text) });
     else if (b.type === "to_do") push({ kind: "li", parts: parts(b.to_do.rich_text) });
     else if (b.type === "callout" || b.type === "quote") push({ kind: "p", parts: parts(b[b.type].rich_text) });
+    else if (b.type === "image") {
+      // Photos added in Notion. Uploaded files come with a link that works for about an hour, so the app reads it fresh.
+      const src = b.image.type === "file" ? b.image.file?.url : b.image.external?.url;
+      if (src) push({ kind: "img", parts: parts(b.image.caption), src });
+    }
   }
   return out.filter((x) => x.title || x.blocks.length);
 }

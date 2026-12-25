@@ -167,6 +167,15 @@ function Blocks({ blocks }: { blocks: LearnBlock[] }) {
   for (let i = 0; i < blocks.length; ) {
     const b = blocks[i];
     if (b.kind === "p") { out.push(<p key={i}><Text parts={b.parts} /></p>); i++; continue; }
+    if (b.kind === "img") {
+      out.push(
+        <figure key={i} className="lfig">
+          <a href={b.src} target="_blank" rel="noopener noreferrer"><img src={b.src} alt={b.parts.map((p) => p.text).join("") || "Photo"} loading="lazy" /></a>
+          {b.parts.length > 0 && <figcaption><Text parts={b.parts} /></figcaption>}
+        </figure>,
+      );
+      i++; continue;
+    }
     const run: LearnBlock[] = [];
     while (i < blocks.length && blocks[i].kind === b.kind) run.push(blocks[i++]);
     const items = run.map((r, k) => <li key={k}><Text parts={r.parts} /></li>);

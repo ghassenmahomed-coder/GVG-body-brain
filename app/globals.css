@@ -363,3 +363,6 @@ a.row{color:inherit;text-decoration:none}
 .shift-now.off{border-color:var(--ok)}
 .offrow .t{color:var(--ok)}
 .offrow .bar{background:var(--ok)}
+.lfig{margin:0 0 8px}
+.lfig img{display:block;width:100%;height:auto;border-radius:10px;border:1px solid var(--line)}
+.lfig figcaption{font-size:.8rem;color:var(--muted);margin-top:4px}
